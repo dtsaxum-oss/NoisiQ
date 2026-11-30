@@ -41,8 +41,7 @@ line when the *why* is not obvious.
 
 ## Tests
 
-Every change needs tests. Test behaviour and physics through the public API, not private
-helpers. Useful patterns already in the suite:
+Every change needs tests. Test behaviour and physics through the public API. Useful patterns already in the suite:
 
 * compare against the exact `density_matrix` backend (`tests/test_backends.py`);
 * random circuits from `tests/conftest.py::random_circuit`;
