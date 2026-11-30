@@ -40,8 +40,10 @@ outputs/
 *.gif
 !docs/images/*.gif
 *.npz
+*.prof
+src/prof
 
-# LaTeX build artifacts (sources live in paper/)
+# LaTeX build artifacts
 *.aux
 *.bbl
 *.blg

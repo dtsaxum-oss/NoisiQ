@@ -456,3 +456,21 @@ def test_twirled_t1_leaves_untouched_qubits_alone():
         assert r.marginal_counts([0]) == {"0": 4000}, rep
     prog = nq.backends.compile_program(c, prof.noise_model(), idle_before_first_use=True)
     assert any(getattr(s, "kind", None) == "idle" and s.qubits == (0,) for s in prog.steps)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"p1": -0.1}, {"p1": float("nan")}, {"p1": 1.5}, {"p1": 0.01, "p2": -0.1}, {"p1": 0.01, "readout": 2}],
+)
+def test_uniform_depolarizing_rejects_invalid_probabilities(kwargs):
+    with pytest.raises(ValueError):
+        NoiseModel.uniform_depolarizing(**kwargs)
+
+
+def test_non_finite_durations_rejected():
+    with pytest.raises(ValueError):
+        ThermalRelaxation(1e-6, 1e-6, float("nan"))
+    with pytest.raises(ValueError):
+        ThermalRelaxation(float("nan"), 1e-6, 1e-7)
+    with pytest.raises(ValueError):
+        NoiseModel().add_quasistatic_detuning(float("nan"))

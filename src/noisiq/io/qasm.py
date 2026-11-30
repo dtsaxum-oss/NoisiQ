@@ -85,7 +85,15 @@ def _eval(expr: str, env: dict[str, float] | None = None) -> float:
             return _FUNCS[node.func.id](*[ev(a) for a in node.args])
         raise QASMParseError(f"Unsupported expression {expr!r}.")
 
-    return ev(tree)
+    try:
+        value = ev(tree)
+    except QASMParseError:
+        raise
+    except (ArithmeticError, ValueError, TypeError) as e:  # 1/0, 10^400, sqrt(-1), sin(1, 2)
+        raise QASMParseError(f"Cannot evaluate parameter expression {expr!r}: {e}.") from e
+    if not math.isfinite(value):
+        raise QASMParseError(f"Parameter expression {expr!r} is not finite.")
+    return value
 
 
 def _split_args(s: str) -> list[str]:
@@ -232,6 +240,8 @@ def from_qasm(source: str) -> Circuit:
             raise QASMParseError(f"Index {i} out of range for {what} '{m.group(1)}[{size}]'.")
         return [off + i]
 
+    expanding: list[str] = []  # user gates currently being expanded (guards against recursion)
+
     def apply_gate(name: str, params: list[float], qubit_lists: list[list[int]], cond, stmt: str) -> None:
         widths = {len(x) for x in qubit_lists if len(x) > 1}
         if len(widths) > 1:
@@ -240,13 +250,19 @@ def from_qasm(source: str) -> Circuit:
         for r in range(reps):
             qs = [x[r] if len(x) > 1 else x[0] for x in qubit_lists]
             if name in macros:
+                if name in expanding:
+                    raise QASMParseError(f"Gate '{name}' is defined in terms of itself (in '{stmt}').")
                 pnames, anames, body = macros[name]
                 if len(pnames) != len(params) or len(anames) != len(qs):
                     raise QASMParseError(f"Wrong number of arguments for gate '{name}' in '{stmt}'.")
                 env = dict(zip(pnames, params))
                 amap = dict(zip(anames, qs))
-                for sub in [b.strip() for b in body.split(";") if b.strip()]:
-                    run_call(sub, cond, env, amap)
+                expanding.append(name)
+                try:
+                    for sub in [b.strip() for b in body.split(";") if b.strip()]:
+                        run_call(sub, cond, env, amap)
+                finally:
+                    expanding.pop()
                 continue
             if name not in _BUILTIN:
                 raise QASMParseError(f"Unsupported gate '{name}' in '{stmt}'.")
@@ -305,7 +321,10 @@ def from_qasm(source: str) -> Circuit:
         elif head == "reset":
             if cond is not None:
                 raise QASMParseError(f"Conditional reset is not supported: '{st}'.")
-            circuit.reset(refs(body.split(None, 1)[1], qregs, "qubit register"))
+            parts = body.split(None, 1)
+            if len(parts) != 2:
+                raise QASMParseError(f"Cannot parse statement '{st}'.")
+            circuit.reset(refs(parts[1], qregs, "qubit register"))
         elif head == "opaque":
             raise QASMParseError(f"Opaque gates are not supported: '{st}'.")
         else:

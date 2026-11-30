@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/dtsaxum-oss/NoisiQ/actions/workflows/ci.yml/badge.svg)](https://github.com/dtsaxum-oss/NoisiQ/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/dtsaxum-oss/NoisiQ/blob/main/LICENSE)
 
 NoisiQ is an open-source Python library for **noise-aware simulation and visualization of
 quantum circuits**. Build (or import) any circuit, attach a noise model — from simple Pauli
@@ -21,7 +21,7 @@ qubits); everything else runs on a universal trajectory simulator; an exact dens
 engine (and optionally Qiskit Aer) is available to cross-check results.
 
 <p align="center">
-  <img src="docs/images/heatmap.png" width="720" alt="Error heatmap of a repetition code">
+  <img src="https://raw.githubusercontent.com/dtsaxum-oss/NoisiQ/main/docs/images/heatmap.png" width="720" alt="Error heatmap of a repetition code">
 </p>
 
 ## Installation
@@ -90,17 +90,17 @@ nq.plot_propagation(trace)
 
 ## Documentation
 
-* [Getting started](docs/getting-started.md) — a guided tour
-* [Concepts](docs/concepts.md) — conventions (qubit order, layers, bitstrings) and how the pieces fit
-* [Noise & metrics math](docs/math.md) — every channel and metric, generated from the code (`nq.explain(...)`)
-* [Backends](docs/backends.md) — which engine runs what, and how fast
-* [Visualization](docs/visualization.md) — every plot, what it shows and how to read it
-* [Maintainer guide](docs/maintainers.md) — architecture, design decisions, how to extend and release
-* [Examples](examples/) — runnable scripts and a notebook tour
+* [Getting started](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/getting-started.md) — a guided tour
+* [Concepts](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/concepts.md) — conventions (qubit order, layers, bitstrings) and how the pieces fit
+* [Noise & metrics math](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/math.md) — every channel and metric, generated from the code (`nq.explain(...)`)
+* [Backends](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/backends.md) — which engine runs what, and how fast
+* [Visualization](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/visualization.md) — every plot, what it shows and how to read it
+* [Maintainer guide](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/maintainers.md) — architecture, design decisions, how to extend and release
+* [Examples](https://github.com/dtsaxum-oss/NoisiQ/tree/main/examples) — runnable scripts and a notebook tour
 
 ## Verification
 
-Correctness is checked by an extensive test suite (`pytest`, ~430 tests) including:
+Correctness is checked by an extensive test suite (`pytest`, ~510 tests) including:
 exact Clifford conjugation against Stim; every channel CPTP with closed-form T1/T2 decay;
 statistical agreement between the frame, statevector, exact density-matrix and Qiskit Aer
 engines on random circuits with mid-circuit measurement, resets and feed-forward;
@@ -108,12 +108,13 @@ textbook outcomes for every built-in algorithm; and fuzzing of every plot on ran
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[maintainer guide](docs/maintainers.md).
+Contributions are welcome — see [CONTRIBUTING.md](https://github.com/dtsaxum-oss/NoisiQ/blob/main/CONTRIBUTING.md) and the
+[maintainer guide](https://github.com/dtsaxum-oss/NoisiQ/blob/main/docs/maintainers.md).
 
 ## Authors
 
-David Saxum, Teddy Jones ([@TeddyJ0nes](https://github.com/TeddyJ0nes)), Giovanni Castorina.
+David Saxum ([@dtsaxum-oss](https://github.com/dtsaxum-oss)), Teddy Jones ([@TeddyJ0nes](https://github.com/TeddyJ0nes)),
+Giovanni Castorina ([@cgio2003](https://github.com/cgio2003)).
 Faculty sponsors: Prof. Niknam, Prof. Ross. Started in the QNT SCI 412 lab course
 (MQST program, UCLA), Spring 2026.
 
@@ -125,10 +126,10 @@ Faculty sponsors: Prof. Niknam, Prof. Ross. Started in the QNT SCI 412 lab cours
   title   = {NoisiQ: Noise-Aware Quantum Circuit Simulation and Visualization},
   year    = {2026},
   url     = {https://github.com/dtsaxum-oss/NoisiQ},
-  version = {0.2.0}
+  version = {0.3.0}
 }
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/dtsaxum-oss/NoisiQ/blob/main/LICENSE).

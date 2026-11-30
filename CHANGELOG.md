@@ -3,7 +3,9 @@
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 minor versions may break the API.
 
-## [Unreleased]
+## [0.3.0] — 2026-11-30
+
+First release published on PyPI.
 
 ### Added
 - Hardware profiles `google_willow`, `iqm_emerald`, `rigetti_cepheus`, `quantinuum_helios`,
@@ -35,6 +37,11 @@ before 1.0 minor versions may break the API.
 - New `noise.PerOperation` gate-rule spec for noise that depends on the gate itself.
 
 ### Fixed
+- `from_qasm` raises `QASMParseError` for recursive `gate` definitions (was a `RecursionError`),
+  unevaluable or non-finite parameter expressions (`1/0`, `10^400`, `sqrt(-1)`) and a bare `reset`.
+- `NoiseModel.uniform_depolarizing` rejects probabilities outside [0, 1] and NaN (a negative or NaN
+  `p1` silently produced a model with no noise or `p2 = 1`). `ThermalRelaxation` and
+  `add_quasistatic_detuning` reject NaN / infinite durations and σ.
 - `Result.instruction_rates()` and the `"rate"` error budget counted a correlated multi-qubit
   fault once per qubit (a CX with 2-qubit depolarizing `p` reported ≈ 1.6 `p`). They now give the
   probability that the instruction had at least one fault, from the new
@@ -53,8 +60,7 @@ before 1.0 minor versions may break the API.
 
 ## [0.2.0] — 2026-11-19
 
-Complete overhaul for public release. See `docs/development/audit-2026-11.md` for the problems
-fixed and `docs/development/overhaul-plan.md` for the plan. **Breaking:** the API changed throughout.
+Complete overhaul for public release. **Breaking:** the API changed throughout.
 
 ### Added
 - Arbitrary circuits: full gate library (SX, RX/RY/RZ, P, U, CY, CH, CP, CRX/CRY/CRZ, iSWAP, CCX,

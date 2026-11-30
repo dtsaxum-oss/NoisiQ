@@ -36,6 +36,7 @@ from .channels import (
     PauliChannel,
     ReadoutError,
     ThermalRelaxation,
+    _check_prob,
     bit_flip,
     depolarizing,
     phase_flip,
@@ -354,8 +355,8 @@ class NoiseModel:
         statevector backend simulates this correlation exactly; Pauli twirling
         replaces it by independent phase flips.
         """
-        if sigma < 0:
-            raise ValueError("sigma must be >= 0.")
+        if not (0 <= sigma < np.inf):  # also rejects NaN
+            raise ValueError(f"sigma must be finite and >= 0, got {sigma}.")
         self._quasistatic.append(_QubitRule(float(sigma), _qubit_set(qubits)))
         self.description.append(f"quasi-static detuning σ={sigma:.3g} rad/s")
         return self
@@ -521,7 +522,9 @@ class NoiseModel:
     ) -> NoiseModel:
         """Depolarizing noise ``p1`` after 1-qubit gates, ``p2`` (default ``10·p1``)
         after 2-qubit gates (as a 2-qubit channel) and symmetric readout error."""
-        p2 = min(1.0, 10 * p1) if p2 is None else p2
+        p1 = _check_prob(p1, "p1")
+        p2 = min(1.0, 10 * p1) if p2 is None else _check_prob(p2, "p2")
+        readout = _check_prob(readout, "readout")
         nm = cls(name or f"depolarizing p1={p1:g}, p2={p2:g}")
         if p1 > 0:
             nm.add_gate_error(depolarizing(p1), num_qubits=1)

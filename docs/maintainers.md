@@ -20,8 +20,7 @@ src/noisiq/
   metrics.py      fidelity, purity, distances
 tests/            behaviour/physics tests (see "Testing")
 examples/         runnable scripts + tour notebook (executed by tests)
-docs/             user docs; development/ holds the 2026-11 audit and overhaul plan
-paper/            the course final report (LaTeX sources)
+docs/             user docs
 ```
 
 ## Design decisions (and the bugs they prevent)

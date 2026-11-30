@@ -149,3 +149,24 @@ def test_qiskit_measure_reset_condition():
     c2 = nq.Circuit(2).h(0).measure(0).reset(0).barrier().delay(1, 1e-6)
     back = nq.io.from_qiskit(nq.io.to_qiskit(c2))
     assert back.count_ops() == c2.count_ops()
+
+
+_HEAD = 'OPENQASM 2.0;\ninclude "qelib1.inc";\n'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "qreg q[1];\nrx(1/0) q[0];",
+        "qreg q[1];\nrx(10^400) q[0];",
+        "qreg q[1];\nrx(1e300*1e300) q[0];",
+        "qreg q[1];\nrx(sqrt(-1)) q[0];",
+        "qreg q[1];\nrx(sin(1, 2)) q[0];",
+        "qreg q[1];\nreset;",
+        "gate g a { g a; }\nqreg q[1];\ng q[0];",
+        "gate f a { g a; }\ngate g a { f a; }\nqreg q[1];\nf q[0];",
+    ],
+)
+def test_qasm_malformed_input_raises_parse_error(body):
+    with pytest.raises(QASMParseError):
+        from_qasm(_HEAD + body)

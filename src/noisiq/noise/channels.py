@@ -535,12 +535,12 @@ class ThermalRelaxation(Channel):
     catalog_key = "thermal_relaxation"
 
     def __init__(self, t1: float, t2: float, duration: float):
-        if t1 <= 0 or t2 <= 0:
+        if not (t1 > 0 and t2 > 0):  # also rejects NaN
             raise ValueError("T1 and T2 must be positive.")
         if t2 > 2 * t1 * (1 + 1e-12):
             raise ValueError(f"Unphysical: T2 ({t2}) must be <= 2*T1 ({2 * t1}).")
-        if duration < 0:
-            raise ValueError("duration must be >= 0.")
+        if not (0 <= duration < np.inf):  # also rejects NaN
+            raise ValueError(f"duration must be finite and >= 0, got {duration}.")
         self.t1, self.t2, self.duration = float(t1), float(t2), float(duration)
 
     @property
