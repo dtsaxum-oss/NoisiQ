@@ -61,3 +61,11 @@ def test_ghz_fidelity_and_stderr():
     assert M.ghz_fidelity(np.eye(8) / 8) == pytest.approx(1 / 8)
     assert M.binomial_stderr(0.5, 100) == pytest.approx(0.05)
     assert M.binomial_stderr(0.5, 0) == 0
+
+
+def test_hellinger_fidelity_known_value():
+    # (Σ √(p q))² with p = (½, ½), q = (1, 0) → (√½)² = ½
+    assert M.hellinger_fidelity({"0": 1, "1": 1}, {"0": 1}) == pytest.approx(0.5)
+    assert M.hellinger_fidelity({"0": 0.9, "1": 0.1}, {"0": 0.5, "1": 0.5}) == pytest.approx(
+        (np.sqrt(0.45) + np.sqrt(0.05)) ** 2
+    )

@@ -141,10 +141,8 @@ def test_repetition_code_improves_logical_error():
     p = 0.02
     nm = NoiseModel().add_gate_error(bit_flip(p), gates="I")
     raw = nq.Circuit(1).i(0).measure(0)
-    code = A.repetition_code(3, 1)
-    for _q in range(3):  # same physical noise on each data qubit before encoding
-        pass
-    code = nq.Circuit(5).i([0, 1, 2]).compose(code)
+    # same physical noise (one noisy idle) on each data qubit before the code runs
+    code = nq.Circuit(5).i([0, 1, 2]).compose(A.repetition_code(3, 1))
     r_raw = nq.simulate(raw, nm, shots=20000, seed=1)
     r_code = nq.simulate(code, nm, shots=20000, seed=1)
     p_raw = r_raw.probabilities().get("1", 0)
@@ -166,6 +164,5 @@ def test_teleportation_of_non_clifford_state_uses_statevector():
     prep = nq.Circuit(1).ry(1.0, 0)
     r = nq.simulate(A.teleportation(prep), shots=20000, seed=1)
     assert r.backend == "statevector"
-    assert r.probabilities().get("1", 0) == 0 or True
     p1 = sum(v for k, v in r.counts.items() if k[2] == "1") / 20000
     assert p1 == pytest.approx(np.sin(0.5) ** 2, abs=0.015)

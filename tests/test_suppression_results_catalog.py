@@ -12,7 +12,6 @@ from tests.conftest import tvd
 # ----------------------------------------------------------------------------- dynamical decoupling
 @pytest.mark.parametrize("seq", nq.suppression.list_sequences())
 def test_dd_preserves_ideal_circuit(seq):
-    rng = np.random.default_rng(3)
     c = nq.Circuit(3)
     c.h(0).cx(0, 1)
     for _ in range(6):
@@ -23,7 +22,6 @@ def test_dd_preserves_ideal_circuit(seq):
     p1 = nq.simulate(c, shots=1, backend="density_matrix").probabilities()
     p2 = nq.simulate(dd, shots=1, backend="density_matrix").probabilities()
     assert tvd(p1, p2) < 1e-9
-    _ = rng
 
 
 def test_dd_aliases_and_errors():

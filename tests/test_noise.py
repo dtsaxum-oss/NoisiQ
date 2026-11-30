@@ -286,20 +286,20 @@ def test_hardware_estimated_fields_are_validated():
         prof.with_overrides(estimated=("durations.nope",))
 
 
-def test_hardware_gate_error_matches_datasheet_infidelity():
-    """Thermal + depolarizing contributions must add up to the quoted 2q infidelity."""
-    prof = nq.get_hardware("ibm_eagle_r3")
+@pytest.mark.parametrize("name", nq.list_hardware())
+@pytest.mark.parametrize("k", [1, 2])
+def test_hardware_gate_error_matches_datasheet_infidelity(name, k):
+    """Thermal + depolarizing contributions must add up to the quoted average gate infidelity."""
+    prof = nq.get_hardware(name)
     nm = prof.noise_model(idle=False, readout=False)
-    c = nq.Circuit(2).cx(0, 1)
-    faults = nm.gate_faults(0, c[0], prof.durations.two_qubit)
+    c = nq.Circuit(2).h(0) if k == 1 else nq.Circuit(2).cx(0, 1)
+    dur = prof.durations.single_qubit if k == 1 else prof.durations.two_qubit
     f_pro = 1.0
-    for f in faults:
-        if f.channel.num_qubits == 1:
-            f_pro *= 1 - f.channel.error_probability
-        else:
-            f_pro *= 1 - f.channel.error_probability
-    r = (1 - f_pro) * 4 / 5
-    assert r == pytest.approx(prof.two_qubit_error, rel=0.02)
+    for f in nm.gate_faults(0, c[0], dur):  # independent faults: process fidelities multiply
+        f_pro *= 1 - f.channel.error_probability
+    d = 2**k
+    quoted = prof.single_qubit_error if k == 1 else prof.two_qubit_error
+    assert (1 - f_pro) * d / (d + 1) == pytest.approx(quoted, rel=0.02)
 
 
 def test_hardware_registry():
@@ -312,3 +312,39 @@ def test_hardware_registry():
         nq.get_hardware("nope")
     with pytest.raises(ValueError):
         prof.with_overrides(t2=100.0)
+
+
+# ----------------------------------------------------------------------------- audit regressions
+def test_phase_damping_from_tphi_gives_exponential_coherence_decay():
+    tphi, t = 40e-6, 15e-6
+    ch = PhaseDamping.from_tphi(tphi, t)
+    plus = np.full((2, 2), 0.5, complex)
+    assert 2 * ch.superoperator_apply(plus)[0, 1].real == pytest.approx(np.exp(-t / tphi), rel=1e-12)
+
+
+def test_asymmetric_readout_rules_compose_as_confusion_matrices():
+    """A later rule sees the bit already flipped by earlier ones: M = M_b @ M_a."""
+    nm = NoiseModel().add_readout_error(0.1, 0.3).add_readout_error(0.2, 0.05)
+    e = nm.readout_error(0)
+    assert e.p01 == pytest.approx(0.1 * (1 - 0.05) + 0.9 * 0.2)  # P(report 1 | true 0)
+    assert e.p10 == pytest.approx(0.3 * (1 - 0.2) + 0.7 * 0.05)  # P(report 0 | true 1)
+    # end to end, exactly: |1> read out through both rules
+    p = nq.simulate(nq.Circuit(1).x(0).measure(0), nm, shots=1, backend="density_matrix").probabilities()
+    assert p["0"] == pytest.approx(e.p10)
+
+
+def test_twirled_quasistatic_detuning_is_gaussian_dephasing_per_interval():
+    sigma, tau = 2 * np.pi * 50e3, 3e-6
+    nm = NoiseModel().add_quasistatic_detuning(sigma).twirled()
+    (fault,) = nm.idle_faults(0, tau)
+    assert fault.channel.probabilities["Z"] == pytest.approx(0.5 * (1 - np.exp(-0.5 * (sigma * tau) ** 2)))
+
+
+def test_idle_noise_stops_after_last_use_and_waits_for_terminal_measurement():
+    nm = NoiseModel().add_idle_error(lambda d: phase_flip(0.1))
+    c = nq.Circuit(2).h(0).h(1).h(1).h(1)  # qubit 0 is done after layer 0
+    idle = [s for s in nq.backends.compile_program(c, nm).steps if getattr(s, "kind", None) == "idle"]
+    assert idle == []  # no idle noise on a qubit with nothing left to do
+    c.measure_all()  # the barrier makes qubit 0 wait for the joint readout
+    idle = [s for s in nq.backends.compile_program(c, nm).steps if getattr(s, "kind", None) == "idle"]
+    assert sorted(s.layer for s in idle if s.qubits == (0,)) == [1, 2]

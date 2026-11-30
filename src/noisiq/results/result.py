@@ -67,6 +67,7 @@ class Result:
     implicit_measurement: bool = False
     noise_name: str = "noiseless"
     instruction_faults: np.ndarray | None = None  # (n_instructions, n_qubits, 4)
+    instruction_fault_shots: np.ndarray | None = None  # (n_instructions,) shots with >= 1 fault
     idle_faults: np.ndarray | None = None  # (n_layers, n_qubits, 4)
     readout_faults: np.ndarray | None = None  # (n_qubits,) — all measurements
     fault_free: np.ndarray | None = None  # (shots,) bool
@@ -131,8 +132,16 @@ class Result:
         return r if by_pauli else r.sum(axis=2)
 
     def instruction_rates(self) -> np.ndarray:
-        """Total fault rate per instruction (summed over qubits)."""
-        return self.fault_rates().sum(axis=1)
+        """Probability that an instruction suffered at least one fault, per instruction.
+
+        A correlated multi-qubit fault (e.g. ``XX`` after a CX) counts once, so a CX with
+        2-qubit depolarizing probability ``p`` has rate ``p`` — not the per-qubit sum
+        ``fault_rates().sum(axis=1)``, which double-counts faults hitting both qubits.
+        """
+        self._need_faults()
+        if self.instruction_fault_shots is not None:
+            return self.instruction_fault_shots / self.shots
+        return self.fault_rates().sum(axis=1)  # results saved before this field existed
 
     @property
     def fault_free_fraction(self) -> Estimate:
@@ -186,7 +195,7 @@ class Result:
             inst_v = (inst[:, :, :3] * w_inst).sum(axis=(1, 2))
             idle_v = (idle[:, :, :3] * w_idle).sum(axis=2)
         else:
-            inst_v = inst.sum(axis=(1, 2))
+            inst_v = self.instruction_rates()
             idle_v = idle.sum(axis=2)
         rows = []
         for i, ins in enumerate(self.circuit.instructions):
@@ -305,6 +314,7 @@ class Result:
             for k in (
                 "memory",
                 "instruction_faults",
+                "instruction_fault_shots",
                 "idle_faults",
                 "readout_faults",
                 "fault_free",

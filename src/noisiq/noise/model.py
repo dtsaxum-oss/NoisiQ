@@ -373,16 +373,21 @@ class NoiseModel:
         return out
 
     def readout_error(self, qubit: int) -> ReadoutError | None:
-        """Combined readout error for ``qubit`` (independent flips compose)."""
-        p01, p10 = 0.0, 0.0
-        found = False
+        """Combined readout error for ``qubit``.
+
+        Matching rules act one after another on the recorded bit, so their confusion
+        matrices multiply: a later rule sees the bit *as already flipped* by earlier ones
+        (this matters when ``p01 != p10``).
+        """
+        m = None
         for rule in self._readout_rules:
             if rule.applies(qubit):
                 e: ReadoutError = rule.spec
-                p01 = p01 + e.p01 - 2 * p01 * e.p01
-                p10 = p10 + e.p10 - 2 * p10 * e.p10
-                found = True
-        return ReadoutError(p01, p10) if found else None
+                m = e.confusion_matrix if m is None else e.confusion_matrix @ m
+        if m is None:
+            return None
+        # M[reported, true]: p01 = P(report 1 | true 0), p10 = P(report 0 | true 1)
+        return ReadoutError(float(np.clip(m[1, 0], 0.0, 1.0)), float(np.clip(m[0, 1], 0.0, 1.0)))
 
     def reset_faults(self, qubit: int) -> list[Fault]:
         return [Fault(r.spec, (qubit,)) for r in self._reset_rules if r.applies(qubit)]

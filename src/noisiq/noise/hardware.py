@@ -253,13 +253,11 @@ register_hardware(
         notes=(
             "127-qubit heavy-hex lattice, ECR two-qubit gate (ibm_kyiv 2024 means; means include "
             "outlier couplers, so they sit above the medians). Eagle devices have largely been "
-            "retired from IBM's fleet; kept as a mid-NISQ reference point."
+            "retired from IBM's fleet; kept as a mid-NISQ reference point. No GHZ result is "
+            "attached: the often-quoted 27-qubit 0.546 (arXiv:2101.08946) ran on the Falcon "
+            "ibmq_montreal and the 18-qubit 0.52 (arXiv:1905.05720) on a 2019 device, not Eagle."
         ),
         references=("arXiv:2410.00916",),
-        ghz_results=(
-            GHZResult(27, 0.546, 2021, "arXiv:2101.08946", "Parity verification, heavy-hex embedding."),
-            GHZResult(18, 0.5165, 2019, "arXiv:1905.05720", "Multiple-quantum-coherence verification."),
-        ),
     )
 )
 

@@ -248,3 +248,43 @@ def test_aer_backend_matches_exact():
     nm.add_gate_error(depolarizing(0.03, 2), num_qubits=2)
     r = nq.simulate(c, nm, shots=SHOTS, backend="aer", seed=1)
     assert tvd(r.probabilities(), exact(c, nm)) < TOL
+
+
+@pytest.mark.parametrize("backend", ["frame", "statevector"])
+def test_instruction_rate_counts_a_correlated_fault_once(backend):
+    """A CX with 2-qubit depolarizing p fails in a fraction p of shots, even though 12/15 of
+    its faults touch both qubits (the per-qubit sum would report 1.6 p)."""
+    p = 0.1
+    c = nq.Circuit(2).h(0).cx(0, 1)
+    nm = NoiseModel().add_gate_error(depolarizing(p, 2), gates="CX")
+    r = nq.simulate(c, nm, shots=40000, backend=backend, seed=3)
+    assert r.instruction_rates()[1] == pytest.approx(p, abs=0.005)
+    assert r.fault_rates()[1].sum() == pytest.approx(1.6 * p, abs=0.01)  # per-qubit view is unchanged
+    (row,) = r.error_budget()
+    assert row["value"] == pytest.approx(r.instruction_rates()[1])
+
+
+def test_instruction_rate_includes_readout_flips_of_explicit_measurements():
+    c = nq.Circuit(1).measure(0)
+    r = nq.simulate(c, NoiseModel().add_readout_error(0.2), shots=20000, backend="frame", seed=1)
+    assert r.instruction_rates()[0] == pytest.approx(0.2, abs=0.01)
+
+
+def test_quasistatic_ramsey_decay_matches_gaussian_law():
+    """Free evolution for T under δ ~ N(0, σ²): P(1) after H–wait–H is (1 − e^{−σ²T²/2}) / 2."""
+    sigma, wait = 1.2 / 10e-6, 10e-6
+    c = nq.Circuit(1).h(0).delay(0, wait).h(0).measure(0)
+    nm = NoiseModel().add_quasistatic_detuning(sigma)
+    r = nq.simulate(c, nm, shots=20000, backend="statevector", seed=4)
+    t_eff = wait + nm.durations.single_qubit  # detuning also acts during the first H's layer
+    expected = 0.5 * (1 - np.exp(-0.5 * (sigma * t_eff) ** 2))
+    assert r.probabilities()["1"] == pytest.approx(expected, abs=0.012)
+
+
+def test_instruction_rate_of_coherent_two_qubit_error_counts_once():
+    """A ZZ over-rotation on |++> leaves the state with probability sin²(θ/2), counted once per gate."""
+    theta = 0.6
+    c = nq.Circuit(2).h([0, 1]).cx(0, 1)
+    nm = NoiseModel().add_gate_error(CoherentRotation("ZZ", theta), gates="CX")
+    r = nq.simulate(c, nm, shots=200, backend="statevector", seed=1)
+    assert r.instruction_rates()[2] == pytest.approx(np.sin(theta / 2) ** 2, rel=1e-9)

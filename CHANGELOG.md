@@ -18,6 +18,23 @@ before 1.0 minor versions may break the API.
   `quantinuum_h2`: 1q 3e-5 → 1.9e-5, 2q 1.5e-3 → 1.05e-3, SPAM 2e-3 → 1.47e-3.
   `ionq_aria`: 1q 6e-4 → 5e-4. Simulated results with these profiles change accordingly.
 
+### Fixed
+- `Result.instruction_rates()` and the `"rate"` error budget counted a correlated multi-qubit
+  fault once per qubit (a CX with 2-qubit depolarizing `p` reported ≈ 1.6 `p`). They now give the
+  probability that the instruction had at least one fault, from the new
+  `Result.instruction_fault_shots`. Per-qubit `fault_rates()` is unchanged.
+- Several readout-error rules on one qubit with `p01 ≠ p10` combined incorrectly; their
+  confusion matrices are now multiplied.
+- `ibm_eagle_r3` no longer lists GHZ results measured on other devices (ibmq_montreal and a
+  2019 IBM device).
+
+### Tests
+- New regression tests for `PhaseDamping.from_tphi`, idle noise after a qubit's last use, the
+  quasi-static Ramsey decay law, the twirled detuning formula, Hellinger fidelity values,
+  correlated and coherent instruction rates, and asymmetric readout composition. The datasheet
+  infidelity check now covers every hardware profile for 1- and 2-qubit gates. Removed an
+  always-true assertion and dead code.
+
 ## [0.2.0] — 2026-11-19
 
 Complete overhaul for public release. See `docs/development/audit-2026-11.md` for the problems

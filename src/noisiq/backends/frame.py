@@ -144,6 +144,9 @@ class _Run:
             self.idle_f = np.zeros((max(program.n_layers, 1), n, 4))
             self.ro_f = np.zeros(n)
             self.faulted = np.zeros(shots, bool)
+            self.inst_shots = np.zeros(program.n_instructions)
+            self._cur_index: int | None = None
+            self._cur_hit = np.zeros(shots, bool)
         self.events: list[FaultEvent] = []
         self.frames_x: list[np.ndarray] = []
         self.frames_z: list[np.ndarray] = []
@@ -159,6 +162,24 @@ class _Run:
         if self.T:
             self.frames_x.append(self.Ex[:, : self.T].copy())
             self.frames_z.append(self.Ez[:, : self.T].copy())
+
+    def mark(self, index: int | None, hit: np.ndarray) -> None:
+        """Union of faults per instruction: a shot counts once however many qubits/channels fired.
+
+        The steps of one instruction are contiguous in the program, so a running mask suffices.
+        """
+        if not self.record or index is None or index < 0:
+            return
+        if index != self._cur_index:
+            self.flush()
+            self._cur_index = index
+        self._cur_hit |= hit
+
+    def flush(self) -> None:
+        if self.record and self._cur_index is not None:
+            self.inst_shots[self._cur_index] += np.count_nonzero(self._cur_hit)
+            self._cur_hit[:] = False
+            self._cur_index = None
 
     def tally(self, step: FaultStep | None, index, layer, qubits, x, z, kind: str) -> None:
         """x, z: (shots, k) sampled bits."""
@@ -198,6 +219,7 @@ class _Run:
                 self.snapshot()
         if self.final is None:
             self.final = (self.Ex.copy(), self.Ez.copy())
+        self.flush()
 
     def gate(self, s: GateStep) -> None:
         g = s.gate
@@ -244,6 +266,8 @@ class _Run:
             self.Ex[q] ^= x[:, j]
             self.Ez[q] ^= z[:, j]
         self.tally(s, s.index, s.layer, s.qubits, x, z, s.kind)
+        if s.kind != "idle":
+            self.mark(s.index, (x | z).any(axis=1))
 
     def detune(self, s: DetuneStep) -> None:
         sigma = self.p.detuning_sigma[s.qubit]
@@ -277,6 +301,7 @@ class _Run:
                 if s.index >= 0:
                     self.inst_f[s.index, q, 3] += n_flip
                 self.faulted |= flip.astype(bool)
+                self.mark(s.index, flip.astype(bool))
                 if self.T:
                     for sh in np.flatnonzero(flip[: self.T]):
                         self.events.append(
@@ -380,6 +405,7 @@ class FrameBackend:
             implicit_measurement=program.implicit_measurement,
             noise_name=(noise.name + (" (twirled)" if approximate else "")) if noise else "noiseless",
             instruction_faults=run.inst_f,
+            instruction_fault_shots=run.inst_shots,
             idle_faults=run.idle_f[: program.n_layers],
             readout_faults=run.ro_f,
             fault_free=~run.faulted,

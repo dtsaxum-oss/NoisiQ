@@ -183,6 +183,7 @@ class StatevectorBackend:
             implicit_measurement=program.implicit_measurement,
             noise_name=noise.name if noise else "noiseless",
             instruction_faults=acc.inst_f,
+            instruction_fault_shots=acc.inst_shots,
             idle_faults=acc.idle_f[: program.n_layers],
             readout_faults=acc.ro_f,
             fault_free=acc.fault_free,
@@ -199,6 +200,8 @@ class _Accumulator:
         self.inst_f = np.zeros((program.n_instructions, n, 4))
         self.idle_f = np.zeros((max(program.n_layers, 1), n, 4))
         self.ro_f = np.zeros(n)
+        # expected number of shots with >= 1 fault at each instruction (union over qubits)
+        self.inst_shots = np.zeros(program.n_instructions)
         self.fault_free = np.ones(shots, bool)
         self.memory = np.zeros((shots, program.n_clbits), np.uint8)
         self.fid = np.zeros(shots)
@@ -226,6 +229,8 @@ class _Chunk:
         sigma = np.asarray(program.detuning_sigma, float)
         self.delta = rng.normal(0.0, 1.0, (B, n)) * sigma if sigma.any() else None
         self.T_local = max(0, min(acc.T - start, B))
+        self._cur_index = None
+        self._cur_ok = np.ones(B)
 
     # ------------------------------------------------------------------ record
     def record(self, index, layer, q, col, weights: np.ndarray, kind: str, pauli: str) -> None:
@@ -238,6 +243,23 @@ class _Chunk:
         self.faulted |= weights > 0
         for b in np.flatnonzero(weights[: self.T_local] > 0):
             self.acc.events.append(FaultEvent(self.start + int(b), layer, index, q, pauli, kind))
+
+    def mark(self, index, kind: str, weights: np.ndarray) -> None:
+        """Per-instruction union of fault events; ``weights`` is the per-shot probability
+        that this event corrupted the shot (0/1 for jumps, fractional for coherent errors).
+        Events of one instruction are contiguous, so a running 'no fault' product suffices."""
+        if index is None or index < 0 or kind == "idle":
+            return
+        if index != self._cur_index:
+            self.flush()
+            self._cur_index = index
+        self._cur_ok *= 1.0 - np.clip(weights, 0.0, 1.0)
+
+    def flush(self) -> None:
+        if self._cur_index is not None:
+            self.acc.inst_shots[self._cur_index] += float((1.0 - self._cur_ok).sum())
+            self._cur_ok[:] = 1.0
+            self._cur_index = None
 
     # ------------------------------------------------------------------ run
     def run(self) -> None:
@@ -259,6 +281,7 @@ class _Chunk:
                 self.trace_layer(step.layer)
         if p.snapshot_position >= len(p.steps):
             self.snapshot()
+        self.flush()
         sl = slice(self.start, self.start + self.B)
         self.acc.memory[sl] = self.bits
         self.acc.fault_free[sl] = ~self.faulted
@@ -297,6 +320,7 @@ class _Chunk:
                     self.psi = _apply_masked(self.psi, _PAULI_MATS["Z"], (q,), n, zs)
                 for col, sel in ((0, xs & ~zs), (1, xs & zs), (2, ~xs & zs)):
                     self.record(s.index, s.layer, q, col, sel.astype(float), s.kind, "XYZ"[col])
+            self.mark(s.index, s.kind, (x | z).any(axis=1).astype(float))
             return
         if isinstance(ch, UnitaryChannel):
             sel = np.ones(self.B, bool) if mask is None else mask
@@ -306,6 +330,7 @@ class _Chunk:
             w[w < 1e-12] = 0
             for q in s.qubits:
                 self.record(s.index, s.layer, q, 3, w, s.kind, "other")
+            self.mark(s.index, s.kind, w)
             return
         ops = _kraus_cache(ch)
         if len(s.qubits) == 1:
@@ -333,6 +358,7 @@ class _Chunk:
         jumped = (choice != trivial).astype(float)
         for q in s.qubits:
             self.record(s.index, s.layer, q, 3, jumped, s.kind, "other")
+        self.mark(s.index, s.kind, jumped)
 
     def measure(self, s: MeasureStep) -> None:
         q, n = s.qubit, self.n
@@ -361,6 +387,7 @@ class _Chunk:
             self.acc.ro_f[q] += flip.sum()
             if s.index >= 0:
                 self.record(s.index, s.layer, q, 3, flip.astype(float), "readout", "other")
+                self.mark(s.index, "readout", flip.astype(float))
             else:
                 self.faulted |= flip
         self.bits[:, s.clbit] = out
