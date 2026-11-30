@@ -33,7 +33,7 @@ import stim
 
 from ..ir.circuit import Circuit
 from ..noise.channels import Channel, PauliChannel, phase_flip
-from ..noise.model import NoiseModel
+from ..noise.model import NoiseModel, quasistatic_dephasing_probability
 from ..results.result import Result
 from ..results.trace import FaultEvent, PropagationTrace
 from .program import (
@@ -271,7 +271,7 @@ class _Run:
 
     def detune(self, s: DetuneStep) -> None:
         sigma = self.p.detuning_sigma[s.qubit]
-        p = 0.5 * (1.0 - np.exp(-0.5 * (sigma * s.duration) ** 2))
+        p = quasistatic_dephasing_probability(sigma, s.duration)
         if p <= 0:
             return
         _, x, z = phase_flip(p).sample_bits(self.rng, self.S)

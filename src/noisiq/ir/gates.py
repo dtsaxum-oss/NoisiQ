@@ -18,6 +18,7 @@ Conventions
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -68,6 +69,8 @@ __all__ = [
     "cry",
     "crz",
     "STANDARD_GATES",
+    "cx_count",
+    "is_virtual_z",
 ]
 
 _ATOL = 1e-9
@@ -410,3 +413,66 @@ def gate_from_name(name: str, params: Sequence[float] = ()) -> Gate:
             raise ValueError(f"Gate '{name}' takes no parameters.")
         return STANDARD_GATES[key]
     raise KeyError(f"Unknown gate '{name}'.")
+
+
+# ============================================================================
+# Native-gate cost
+# ============================================================================
+
+_YY = np.kron(np.array([[0, -1j], [1j, 0]]), np.array([[0, -1j], [1j, 0]]))
+
+# Known CX counts for structured multi-qubit gates (all-to-all connectivity, no ancillas):
+# Toffoli/CCZ need 6 (Shende & Markov 2009), Fredkin 7, a 3-control X/Z 14 (Barenco et al. 1995).
+_KNOWN_CX = {3: (("CCX", 6), ("CCZ", 6), ("CSWAP", 7)), 4: (("C3X", 14), ("C3Z", 14))}
+
+
+def is_virtual_z(gate: Gate) -> bool:
+    """True for a 1-qubit diagonal gate other than the identity (Z, S, T, RZ, P, ...).
+
+    Superconducting and trapped-ion control stacks apply these as a software phase update of
+    later pulses ("virtual Z"): no duration and no error.
+    """
+    m = gate.matrix
+    return gate.num_qubits == 1 and abs(m[0, 1]) < 1e-12 and abs(m[1, 0]) < 1e-12 and abs(m[1, 1] / m[0, 0] - 1) > 1e-12
+
+
+@functools.lru_cache(maxsize=4096)
+def cx_count(gate: Gate) -> int:
+    """Minimum number of CX (equivalently CZ / MS) gates needed to implement ``gate``.
+
+    * 1 qubit: 0.
+    * 2 qubits: exact, from the matrix (Shende, Markov & Bullock, PRA 69, 062321, 2004). With
+      ``γ = U (Y⊗Y) Uᵀ (Y⊗Y)`` for ``U ∈ SU(4)``: 0 CX iff ``γ = ±I``; 1 iff the characteristic
+      polynomial of γ is ``(x² + 1)²``; 2 iff ``Tr γ`` is real; otherwise 3.
+      So CX/CZ → 1, iSWAP/CP/CRZ → 2, SWAP → 3, local gates → 0.
+    * 3–4 qubits: Toffoli/CCZ → 6, Fredkin → 7, 3-control X/Z → 14 when the matrix matches (up
+      to a global phase).
+    * Anything else: the lower bound for a generic n-qubit unitary, ``⌈(4ⁿ − 3n − 1)/4⌉``
+      (14 for n = 3, 61 for n = 4). Structured gates may need far fewer, so treat this as a
+      rough estimate for custom gates on 3+ qubits.
+    """
+    k = gate.num_qubits
+    if k == 1:
+        return 0
+    if k == 2:
+        u = gate.matrix / np.linalg.det(gate.matrix) ** 0.25
+        g = u @ _YY @ u.T @ _YY
+        if np.allclose(g, np.eye(4), atol=1e-7) or np.allclose(g, -np.eye(4), atol=1e-7):
+            return 0
+        coeffs = np.poly(g)  # characteristic polynomial, leading 1
+        if np.allclose(coeffs, [1, 0, 2, 0, 1], atol=1e-6):
+            return 1
+        if abs(np.imag(np.trace(g))) < 1e-7:
+            return 2
+        return 3
+    for name, count in _KNOWN_CX.get(k, ()):
+        ref = _known_matrix(name)
+        if np.isclose(abs(np.trace(ref.conj().T @ gate.matrix)) / 2**k, 1.0, atol=1e-8):
+            return count
+    return int(np.ceil((4**k - 3 * k - 1) / 4))
+
+
+def _known_matrix(name: str) -> np.ndarray:
+    if name in STANDARD_GATES:
+        return STANDARD_GATES[name].matrix
+    return controlled(X if name.endswith("X") else Z, 3).matrix

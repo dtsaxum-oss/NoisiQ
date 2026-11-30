@@ -190,12 +190,13 @@ def test_fault_statistics_match_channel_probabilities():
 
 
 def test_idle_noise_is_recorded_per_layer():
-    c = nq.Circuit(2).h(0).h(0).h(0).cx(0, 1)
+    c = nq.Circuit(3).h(1).h(0).h(0).h(0).cx(0, 1)  # qubit 1 waits in layers 1-2; qubit 2 unused
     nm = NoiseModel().add_idle_error(lambda d: phase_flip(0.1))
     r = nq.simulate(c, nm, shots=5000, backend="frame", seed=1)
     idle = r.idle_fault_rates()
-    assert idle[:3, 1] == pytest.approx([0.1] * 3, abs=0.02)
-    assert idle[:, 0].sum() == 0
+    assert idle[1:3, 1] == pytest.approx([0.1] * 2, abs=0.02)
+    assert idle[0, 1] == 0 and idle[:, 0].sum() == 0
+    assert idle[:, 2].sum() == 0  # never touched: no idle noise before (or after) use
 
 
 def test_output_error_rate_counts_only_harmful_faults():

@@ -24,8 +24,9 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .channels import CoherentRotation, ThermalRelaxation, depolarizing
-from .model import Durations, NoiseModel
+from ..ir.gates import cx_count, is_virtual_z
+from .channels import Channel, CoherentRotation, ComposedChannel, ThermalRelaxation, depolarizing
+from .model import Durations, NoiseModel, PerOperation
 
 __all__ = [
     "HardwareProfile",
@@ -63,6 +64,11 @@ class HardwareProfile:
             systematic over-rotation instead of depolarizing noise.
         notes, references: Provenance.
         ghz_results: Published GHZ fidelities for comparison plots.
+        virtual_z: 1-qubit diagonal gates (Z, S, T, RZ, P) are free — no time, no gate error —
+            as on hardware that applies them as frame updates (default True).
+        native_gate_costs: Charge multi-qubit gates by their native decomposition: a gate that
+            needs ``n`` CX-type gates (:func:`noisiq.ir.gates.cx_count`; SWAP 3, Toffoli 6)
+            gets ``n`` two-qubit gates' worth of error and time (default True).
         estimated: Fields that no source reports directly and are informed estimates
             (e.g. ``("t2", "durations.measure")``); ``notes`` explains the reasoning.
     """
@@ -81,6 +87,8 @@ class HardwareProfile:
     references: tuple[str, ...] = ()
     ghz_results: tuple[GHZResult, ...] = field(default_factory=tuple)
     estimated: tuple[str, ...] = ()
+    virtual_z: bool = True
+    native_gate_costs: bool = True
 
     def __post_init__(self) -> None:
         for name in self.estimated:
@@ -118,7 +126,9 @@ class HardwareProfile:
 
         Args:
             representation: ``"exact"`` keeps non-Pauli channels (statevector backend);
-                ``"pauli"`` twirls everything (fast stabilizer backend).
+                ``"pauli"`` twirls everything (fast stabilizer backend). Twirled T1 is
+                state-independent: it under-counts decay of |1⟩ and adds flips of |0⟩ during
+                the circuit (see ``nq.explain("amplitude_damping")``).
             idle: Apply T1/T2 to idle qubits.
             readout: Include readout error.
             gate_error: Include depolarizing/coherent gate error.
@@ -128,28 +138,58 @@ class HardwareProfile:
         if representation not in ("exact", "pauli"):
             raise ValueError("representation must be 'exact' or 'pauli'.")
         f_coh = self.coherent_fraction if coherent_fraction is None else coherent_fraction
-        nm = NoiseModel(f"{self.vendor} {self.system}", self.durations)
+        durations = replace(self.durations, native_costs=self.native_gate_costs, virtual_z=self.virtual_z)
+        nm = NoiseModel(f"{self.vendor} {self.system}", durations)
         if decoherence:
             nm.add_thermal_relaxation(self.t1, self.t2, on_gates=True, on_idle=idle)
         if gate_error:
-            for k, r, dur in (
-                (1, self.single_qubit_error, self.durations.single_qubit),
-                (2, self.two_qubit_error, self.durations.two_qubit),
-            ):
-                r_rest = max(0.0, r - (self.thermal_infidelity(dur, k) if decoherence else 0.0))
-                if r_rest <= 0:
-                    continue
-                d = 2**k
-                p_total = min(1.0, r_rest * (d + 1) / d)
-                p_dep = p_total * (1 - f_coh)
-                if p_dep > 0:
-                    nm.add_gate_error(depolarizing(p_dep, k), num_qubits=k)
-                if f_coh > 0:
-                    angle = 2 * np.arcsin(np.sqrt(min(1.0, p_total * f_coh)))
-                    nm.add_gate_error(CoherentRotation("Z" * k, angle), num_qubits=k)
+            p1, p2 = (
+                self._native_process_error(r, k, dur if decoherence else 0.0)
+                for r, k, dur in (
+                    (self.single_qubit_error, 1, self.durations.single_qubit),
+                    (self.two_qubit_error, 2, self.durations.two_qubit),
+                )
+            )
+            nm.add_gate_error(PerOperation(self._gate_error_factory(p1, p2, f_coh), "native gate error"))
         if readout and self.readout_error > 0:
             nm.add_readout_error(self.readout_error)
         return nm.twirled() if representation == "pauli" else nm
+
+    def _native_process_error(self, r: float, k: int, duration: float) -> float:
+        """Process error of one native k-qubit gate left after removing its T1/T2 share."""
+        r_rest = max(0.0, r - (self.thermal_infidelity(duration, k) if duration > 0 else 0.0))
+        d = 2**k
+        return min(1.0, r_rest * (d + 1) / d)
+
+    def _gate_error_factory(self, p1: float, p2: float, f_coh: float):
+        """Gate error for any gate, from its native cost (see the class docstring).
+
+        * Virtual-Z gates: none. Other 1-qubit gates: one native 1-qubit gate.
+        * A gate needing ``n ≥ 1`` CX-type gates: process error ``1 − (1 − p2)ⁿ`` as a joint
+          depolarizing channel on all its qubits. Only CX-class gates (``n = 1``) on 2 qubits
+          split off a coherent ZZ part; longer decompositions interleave other gates, so their
+          systematic errors do not simply add up along one axis.
+        * A local multi-qubit gate (``n = 0``): one native 1-qubit gate on each qubit.
+        * With ``native_gate_costs=False``: every multi-qubit gate costs one native 2-qubit gate.
+        """
+
+        def one_qubit() -> Channel | None:
+            return _split(p1, 1, f_coh)
+
+        def f(op, duration: float) -> Channel | None:
+            g = op.gate
+            k = g.num_qubits
+            if k == 1:
+                return None if (self.virtual_z and is_virtual_z(g)) else one_qubit()
+            n = cx_count(g) if self.native_gate_costs else 1
+            if n == 0:
+                return one_qubit()  # applied to each qubit
+            if n == 1 and k == 2:
+                return _split(p2, 2, f_coh)
+            p = 1.0 - (1.0 - p2) ** n
+            return depolarizing(min(1.0, p), k) if p > 0 else None
+
+        return f
 
     def with_overrides(self, **changes) -> HardwareProfile:
         """Copy with some fields changed, e.g. ``profile.with_overrides(t1=50e-6)``."""
@@ -176,6 +216,18 @@ class HardwareProfile:
             f"HardwareProfile({self.name!r}: T1={self.t1 * 1e6:.4g}µs, T2={self.t2 * 1e6:.4g}µs, "
             f"1q={self.single_qubit_error:.2g}, 2q={self.two_qubit_error:.2g}, ro={self.readout_error:.2g})"
         )
+
+
+def _split(p: float, k: int, f_coh: float) -> Channel | None:
+    """Process error ``p`` on k qubits: depolarizing, with a fraction ``f_coh`` as a coherent Z…Z rotation."""
+    parts: list[Channel] = []
+    if p * (1 - f_coh) > 0:
+        parts.append(depolarizing(p * (1 - f_coh), k))
+    if p * f_coh > 0:
+        parts.append(CoherentRotation("Z" * k, 2 * np.arcsin(np.sqrt(min(1.0, p * f_coh)))))
+    if not parts:
+        return None
+    return parts[0] if len(parts) == 1 else ComposedChannel(parts)
 
 
 _REGISTRY: dict[str, HardwareProfile] = {}

@@ -22,7 +22,7 @@ from .channels import (
     phase_flip,
 )
 from .hardware import GHZResult, HardwareProfile, get_hardware, list_hardware, register_hardware
-from .model import Durations, Fault, NoiseModel
+from .model import Durations, Fault, NoiseModel, PerOperation
 
 __all__ = [
     "Channel",
@@ -43,6 +43,7 @@ __all__ = [
     "pauli_matrix",
     "NoiseModel",
     "Durations",
+    "PerOperation",
     "Fault",
     "HardwareProfile",
     "GHZResult",

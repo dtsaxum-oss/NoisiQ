@@ -129,6 +129,7 @@ def compile_program(
     *,
     implicit_measure: bool = True,
     idle_after_last_use: bool = False,
+    idle_before_first_use: bool = False,
 ) -> Program:
     """Flatten ``circuit`` + ``noise`` into a :class:`Program`.
 
@@ -138,6 +139,9 @@ def compile_program(
         implicit_measure: If the circuit has no measurements, measure every qubit in
             the Z basis at the end (clbit k ← qubit k).
         idle_after_last_use: Apply idle noise to a qubit after its last instruction too.
+        idle_before_first_use: Apply idle noise (and detuning) to a qubit before its first
+            instruction too. Off by default: an untouched qubit sits in |0⟩, where T1/T2 do
+            nothing, while Pauli-twirled T1 would wrongly flip it to |1⟩.
     """
     noise = None if (noise is not None and noise.is_empty) else noise
     durations = noise.durations if noise is not None else Durations()
@@ -146,10 +150,16 @@ def compile_program(
     n = circuit.n_qubits
 
     last_use = [-1] * n
+    first_use = [n_layers] * n
     for t, insts in enumerate(layers):
         for _, inst in insts:
             for q in inst.qubits:
                 last_use[q] = max(last_use[q], t)
+                first_use[q] = min(first_use[q], t)
+
+    def active(q: int, t: int) -> bool:
+        return (idle_before_first_use or t >= first_use[q]) and (idle_after_last_use or t <= last_use[q])
+
     sigma = [noise.detuning_sigma(q) if noise is not None else 0.0 for q in range(n)]
 
     steps: list[Step] = []
@@ -191,7 +201,7 @@ def compile_program(
                         steps.append(FaultStep(idx, t, f.channel, f.qubits, "explicit"))
         if noise is not None and dur_layer > 0:
             for q in range(n):
-                if not idle_after_last_use and t > last_use[q]:
+                if not active(q, t):
                     continue
                 if q in busy and isinstance(_inst_on(insts, q), Delay):
                     continue  # the delay already received its idle noise
@@ -200,7 +210,7 @@ def compile_program(
                     for f in noise.idle_faults(q, idle):
                         steps.append(FaultStep(None, t, f.channel, f.qubits, "idle"))
             for q in range(n):
-                if sigma[q] > 0 and (idle_after_last_use or t <= last_use[q]):
+                if sigma[q] > 0 and active(q, t):
                     steps.append(DetuneStep(t, q, dur_layer))
         steps.append(LayerEnd(t))
 

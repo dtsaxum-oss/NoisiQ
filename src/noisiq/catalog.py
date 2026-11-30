@@ -92,7 +92,12 @@ _E = [
         Pauli twirl: p_X = p_Y = γ/4,  p_Z = (1 − √(1−γ))/2 − γ/4
         """,
         {"gamma": "decay probability", "t1, duration": "via AmplitudeDamping.from_t1"},
-        "Not a Pauli channel: it is non-unital (pushes every state towards |0⟩).",
+        "Not a Pauli channel: it is non-unital (pushes every state towards |0⟩). Its Pauli twirl is "
+        "state-independent: it under-estimates decay of |1⟩ (flip prob. γ/2 instead of γ) and "
+        "invents flips of |0⟩ (γ/2 instead of 0). This is the standard Pauli-twirling approximation "
+        "and is exact on average under randomized compiling; use representation='exact' when "
+        "the state-dependence matters. Qubits are not idled before their first instruction, so "
+        "unused qubits in |0⟩ are not flipped.",
         "nq.noise.AmplitudeDamping(gamma), AmplitudeDamping.from_t1(t1, duration)",
         ("Nielsen & Chuang, §8.3.5",),
     ),
@@ -178,7 +183,10 @@ _E = [
         """
         Shot-averaged coherence after free evolution τ:  E[e^{iδτ}] = exp(−σ²τ²/2)  (Gaussian decay)
         A spin echo (X at τ/2) cancels the phase exactly because δ is constant within a shot.
-        Pauli-twirled per interval: phase flip with p = (1 − exp(−σ²τ²/2)) / 2 (loses the correlation).
+        Pauli (twirled) models cannot hold the time correlation. They use Markovian dephasing
+        with T_φ = √2/σ instead: phase flip p = (1 − exp(−σ τ / √2)) / 2 per interval τ, which
+        composes over intervals (independent of how time is split) and matches the exact decay
+        at its 1/e time. It is exponential rather than Gaussian, and echoes do not refocus it.
         """,
         {"sigma": "standard deviation of δ in rad/s"},
         "This is the noise dynamical decoupling is designed to remove; see nq.suppression.apply_dd.",
@@ -191,11 +199,16 @@ _E = [
         "How HardwareProfile.noise_model() converts published device numbers.",
         """
         1. Every gate of duration t_g and every idle interval gets ThermalRelaxation(T1, T2, t).
-        2. Datasheet gate infidelity r already includes decoherence, so the depolarizing part is
+        2. Datasheet gate infidelity r already includes decoherence, so the depolarizing part of
+           one native gate is
                r_dep = max(0, r − r_thermal),   r_thermal = (1 − F_pro,thermal) · d/(d+1)
            converted to a process error p = r_dep · (d+1)/d.
-        3. A fraction f (coherent_fraction) of p becomes a coherent rotation with sin²(θ/2) = f·p.
-        4. Readout error → symmetric classical flip.
+        3. A fraction f (coherent_fraction) of p becomes a coherent rotation with sin²(θ/2) = f·p
+           (1-qubit gates and CX-class 2-qubit gates).
+        4. Native costs: a gate needing n CX-type gates (SWAP 3, iSWAP 2, Toffoli 6; counted from
+           its matrix) gets error 1 − (1 − p₂)ⁿ and duration n·t₂ + (n−1)·t₁, attributed to the
+           gate as written. Virtual-Z gates (Z, S, T, RZ, P) take no time and add no error.
+        5. Readout error → symmetric classical flip.
         """,
         {},
         "",

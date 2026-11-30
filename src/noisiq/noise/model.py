@@ -29,7 +29,7 @@ from typing import Union
 
 import numpy as np
 
-from ..ir.gates import Gate
+from ..ir.gates import Gate, cx_count, is_virtual_z
 from ..ir.instructions import Delay, Instruction, Measure, Operation, Reset
 from .channels import (
     Channel,
@@ -41,10 +41,29 @@ from .channels import (
     phase_flip,
 )
 
-__all__ = ["NoiseModel", "Durations", "Fault", "ChannelSpec"]
+__all__ = ["NoiseModel", "Durations", "Fault", "ChannelSpec", "PerOperation", "quasistatic_dephasing_probability"]
 
-ChannelSpec = Union[Channel, Callable[[float], Channel | None]]
-"""A channel, or a function ``duration -> channel`` for time-dependent noise."""
+ChannelSpec = Union[Channel, Callable[[float], Channel | None], "PerOperation"]
+"""A channel, a function ``duration -> channel`` for time-dependent noise, or a
+:class:`PerOperation` for noise that depends on the gate itself."""
+
+
+class PerOperation:
+    """Gate-rule spec built per gate: ``f(op, duration) -> Channel | None``.
+
+    Used by hardware profiles, whose gate error depends on how many native gates the gate needs.
+    """
+
+    def __init__(self, f: Callable[[Operation, float], Channel | None], label: str = "f(gate, duration)"):
+        self.f = f
+        self.label = label
+
+    def __call__(self, op: Operation, duration: float) -> Channel | None:
+        return self.f(op, duration)
+
+    def __repr__(self) -> str:
+        return self.label
+
 
 _ALIASES = {"CNOT": "CX", "TOFFOLI": "CCX", "FREDKIN": "CSWAP", "S_DAG": "SDG", "T_DAG": "TDG", "ID": "I"}
 
@@ -64,7 +83,13 @@ class Durations:
         multi_qubit: Duration of gates on 3+ qubits.
         measure: Duration of a measurement.
         reset: Duration of a reset.
-        per_gate: Overrides by gate name, e.g. ``{"RZ": 0.0}`` for virtual Z gates.
+        per_gate: Overrides by gate name, e.g. ``{"RZ": 0.0}``.
+        native_costs: Time multi-qubit gates by their native decomposition: a gate needing
+            ``n`` CX-type gates (:func:`noisiq.ir.gates.cx_count`) lasts
+            ``n · two_qubit + (n − 1) · single_qubit``; ``n = 0`` (local) lasts ``single_qubit``.
+            ``multi_qubit`` is then unused. Used by hardware profiles.
+        virtual_z: 1-qubit diagonal gates (Z, S, T, RZ, P) take no time, as on hardware that
+            implements them as frame updates. Used by hardware profiles.
     """
 
     single_qubit: float = 50e-9
@@ -73,6 +98,8 @@ class Durations:
     measure: float = 1e-6
     reset: float = 1e-6
     per_gate: Mapping[str, float] = field(default_factory=dict)
+    native_costs: bool = False
+    virtual_z: bool = False
 
     def of(self, inst: Instruction) -> float:
         """Duration of one instruction."""
@@ -82,7 +109,12 @@ class Durations:
                 if _norm_gate_name(k) == name:
                     return float(v)
             n = inst.gate.num_qubits
-            return self.single_qubit if n == 1 else self.two_qubit if n == 2 else self.multi_qubit
+            if n == 1:
+                return 0.0 if self.virtual_z and is_virtual_z(inst.gate) else self.single_qubit
+            if self.native_costs:
+                k = cx_count(inst.gate)
+                return self.single_qubit if k == 0 else k * self.two_qubit + (k - 1) * self.single_qubit
+            return self.two_qubit if n == 2 else self.multi_qubit
         if isinstance(inst, Measure):
             return self.measure + (self.reset if inst.reset else 0.0)
         if isinstance(inst, Reset):
@@ -141,10 +173,27 @@ def _qubit_set(qubits) -> frozenset[int] | None:
     return frozenset(int(q) for q in qubits)
 
 
-def _realize(spec: ChannelSpec, duration: float) -> Channel | None:
+def quasistatic_dephasing_probability(sigma: float, duration: float) -> float:
+    """Phase-flip probability that stands in for quasi-static detuning in Pauli models.
+
+    Quasi-static noise is correlated in time (shot-averaged coherence ``exp(-σ²t²/2)``), which no
+    Pauli channel can reproduce. Twirling each interval separately would make the result depend on
+    how the time is chopped up (finer layers → less dephasing). Instead NoisiQ uses Markovian
+    dephasing with ``T_φ = √2 / σ``: coherence ``exp(-t/T_φ)``, which composes over intervals,
+    and matches the exact decay at its 1/e time. Echoes cannot refocus it.
+    """
+    return 0.5 * (1.0 - np.exp(-abs(sigma) * duration / np.sqrt(2.0)))
+
+
+def _realize(spec: ChannelSpec, duration: float, op: Operation | None = None) -> Channel | None:
     if isinstance(spec, Channel):
         return spec
-    ch = spec(duration)
+    if isinstance(spec, PerOperation):
+        if op is None:
+            raise TypeError("A PerOperation spec can only be used in gate rules.")
+        ch = spec(op, duration)
+    else:
+        ch = spec(duration)
     if ch is not None and not isinstance(ch, Channel):
         raise TypeError("A channel factory must return a Channel or None.")
     return ch
@@ -340,7 +389,7 @@ class NoiseModel:
                             out.append(Fault(ch, (q,)))
                 continue
             if rule.matches(op):
-                ch = _realize(rule.spec, duration)
+                ch = _realize(rule.spec, duration, op)
                 if ch is not None:
                     out.extend(_expand(ch, op.qubits, f"gate '{op.gate.name}'"))
         for spec, qs in self._explicit.get(index, []):
@@ -416,8 +465,10 @@ class NoiseModel:
         """Return a copy where every channel is replaced by its Pauli twirl.
 
         The result runs on the fast stabilizer (frame) backend. Coherent errors lose
-        their quadratic accumulation and quasi-static detuning becomes independent
-        phase flips with ``p = (1 - exp(-σ²τ²/2)) / 2`` per interval τ.
+        their quadratic accumulation; amplitude damping becomes symmetric X/Y/Z flips (so
+        it over-estimates decay of |0⟩ and under-estimates decay of |1⟩); quasi-static
+        detuning becomes Markovian dephasing with ``T_φ = √2/σ``
+        (see :func:`quasistatic_dephasing_probability`), which echoes cannot refocus.
         """
         new = NoiseModel(f"{self.name} (Pauli-twirled)", self.durations)
         new._gate_rules = [replace(r, spec=_twirl_spec(r.spec)) for r in self._gate_rules]
@@ -429,7 +480,7 @@ class NoiseModel:
             sigma = r.spec
 
             def dephase(duration: float, sigma=sigma) -> Channel | None:
-                p = 0.5 * (1.0 - np.exp(-0.5 * (sigma * duration) ** 2))
+                p = quasistatic_dephasing_probability(sigma, duration)
                 return phase_flip(p) if p > 0 else None
 
             new._idle_rules.append(_QubitRule(dephase, r.qubits))
@@ -520,6 +571,13 @@ def _expand(ch: Channel, qubits: Sequence[int], where: str) -> list[Fault]:
 def _twirl_spec(spec: ChannelSpec) -> ChannelSpec:
     if isinstance(spec, Channel):
         return spec.pauli_twirl()
+    if isinstance(spec, PerOperation):
+
+        def g(op: Operation, duration: float) -> Channel | None:
+            ch = spec(op, duration)
+            return None if ch is None else ch.pauli_twirl()
+
+        return PerOperation(g, f"twirl({spec.label})")
 
     def f(duration: float) -> Channel | None:
         ch = spec(duration)
@@ -529,7 +587,7 @@ def _twirl_spec(spec: ChannelSpec) -> ChannelSpec:
 
 
 def _spec_repr(spec) -> str:
-    return repr(spec) if isinstance(spec, Channel) else "f(duration)"
+    return repr(spec) if isinstance(spec, (Channel, PerOperation)) else "f(duration)"
 
 
 def _fmt_t(v) -> str:

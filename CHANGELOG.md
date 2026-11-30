@@ -18,6 +18,22 @@ before 1.0 minor versions may break the API.
   `quantinuum_h2`: 1q 3e-5 → 1.9e-5, 2q 1.5e-3 → 1.05e-3, SPAM 2e-3 → 1.47e-3.
   `ionq_aria`: 1q 6e-4 → 5e-4. Simulated results with these profiles change accordingly.
 
+### Changed (modelling)
+- Hardware profiles charge gates by their native decomposition (`HardwareProfile.native_gate_costs`,
+  default on): a gate needing `n` CX-type gates — counted exactly from its matrix by the new
+  `noisiq.ir.gates.cx_count` (SWAP 3, iSWAP/CP 2, Toffoli 6, Fredkin 7) — gets `n` native
+  two-qubit gates' error and duration, still attributed to the gate as written. Before, SWAP cost
+  one CX and 3-qubit gates got no gate error at all and a fixed 600 ns duration.
+- Hardware profiles treat 1-qubit diagonal gates (Z, S, T, RZ, P) as virtual: no time, no error
+  (`HardwareProfile.virtual_z`, default on).
+- Pauli (twirled) models replace quasi-static detuning by Markovian dephasing with
+  `T_φ = √2/σ`. The old per-interval Gaussian twirl depended on how time was split (ten times
+  more layers gave ten times less dephasing).
+- Idle noise and detuning no longer act on a qubit before its first instruction (it sits in |0⟩,
+  where T1/T2 do nothing but twirled T1 would flip it). `compile_program(..., idle_before_first_use=True)`
+  restores the old behaviour.
+- New `noise.PerOperation` gate-rule spec for noise that depends on the gate itself.
+
 ### Fixed
 - `Result.instruction_rates()` and the `"rate"` error budget counted a correlated multi-qubit
   fault once per qubit (a CX with 2-qubit depolarizing `p` reported ≈ 1.6 `p`). They now give the

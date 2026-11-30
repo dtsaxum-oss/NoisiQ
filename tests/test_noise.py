@@ -204,8 +204,8 @@ def test_noise_survives_circuit_edits():
 def test_thermal_relaxation_on_gates_and_idles_uses_durations():
     nm = NoiseModel(durations=nq.noise.Durations(single_qubit=1e-6, two_qubit=4e-6))
     nm.add_thermal_relaxation(t1=100e-6, t2=100e-6)
-    c = nq.Circuit(2).h(0).cx(0, 1)
-    f = nm.gate_faults(1, c[1], 4e-6)
+    c = nq.Circuit(2).x(1).h(0).h(0).cx(0, 1)  # qubit 1 idles in layer 1 (after its first use)
+    f = nm.gate_faults(3, c[3], 4e-6)
     assert len(f) == 2 and all(x.channel.duration == 4e-6 for x in f)
     prog = nq.backends.compile_program(c, nm)
     idle = [s for s in prog.steps if getattr(s, "kind", None) == "idle"]
@@ -333,11 +333,35 @@ def test_asymmetric_readout_rules_compose_as_confusion_matrices():
     assert p["0"] == pytest.approx(e.p10)
 
 
-def test_twirled_quasistatic_detuning_is_gaussian_dephasing_per_interval():
+def test_twirled_quasistatic_detuning_is_markovian_dephasing():
+    """Pauli models use T_phi = sqrt(2)/sigma: matches the exact Gaussian decay at its 1/e time."""
     sigma, tau = 2 * np.pi * 50e3, 3e-6
     nm = NoiseModel().add_quasistatic_detuning(sigma).twirled()
     (fault,) = nm.idle_faults(0, tau)
-    assert fault.channel.probabilities["Z"] == pytest.approx(0.5 * (1 - np.exp(-0.5 * (sigma * tau) ** 2)))
+    assert fault.channel.probabilities["Z"] == pytest.approx(0.5 * (1 - np.exp(-sigma * tau / np.sqrt(2))))
+    t_e = np.sqrt(2) / sigma
+    (fault,) = nm.idle_faults(0, t_e)
+    assert 1 - 2 * fault.channel.probabilities["Z"] == pytest.approx(np.exp(-0.5 * (sigma * t_e) ** 2))
+
+
+@pytest.mark.parametrize("backend_opts", [dict(model="twirled"), dict(model="approximate")])
+def test_twirled_detuning_does_not_depend_on_how_time_is_split(backend_opts):
+    sigma, total = 1.0 / 10e-6, 10e-6
+    probs = []
+    for pieces in (1, 10, 50):
+        c = nq.Circuit(1).h(0)
+        for _ in range(pieces):
+            c.delay(0, total / pieces)
+        c.h(0).measure(0)
+        nm = NoiseModel().add_quasistatic_detuning(sigma)
+        if backend_opts["model"] == "twirled":
+            r = nq.simulate(c, nm.twirled(), shots=1, backend="density_matrix")
+            probs.append(r.probabilities().get("1", 0))
+        else:  # frame backend twirling on the fly, exact frame statistics need many shots
+            r = nq.simulate(c, nm, shots=40000, backend="frame", approximate=True, seed=pieces)
+            probs.append(r.probabilities().get("1", 0))
+    tol = 1e-12 if backend_opts["model"] == "twirled" else 0.012
+    assert max(probs) - min(probs) < tol
 
 
 def test_idle_noise_stops_after_last_use_and_waits_for_terminal_measurement():
@@ -348,3 +372,87 @@ def test_idle_noise_stops_after_last_use_and_waits_for_terminal_measurement():
     c.measure_all()  # the barrier makes qubit 0 wait for the joint readout
     idle = [s for s in nq.backends.compile_program(c, nm).steps if getattr(s, "kind", None) == "idle"]
     assert sorted(s.layer for s in idle if s.qubits == (0,)) == [1, 2]
+
+
+# ----------------------------------------------------------------------------- native costs & virtual Z
+def test_cx_count_of_library_and_custom_gates():
+    from tests.conftest import random_unitary
+
+    rng = np.random.default_rng(0)
+    expected = {
+        G.CX: 1,
+        G.CZ: 1,
+        G.CY: 1,
+        G.CH: 1,
+        G.cp(np.pi): 1,
+        G.ISWAP: 2,
+        G.cp(0.3): 2,
+        G.crx(0.4): 2,
+        G.crz(0.4): 2,
+        G.SWAP: 3,
+        G.unitary(random_unitary(4, rng), "R"): 3,
+        G.unitary(G.SWAP.matrix @ G.CX.matrix, "SWAP·CX"): 2,
+        G.unitary(np.kron(G.H.matrix, G.S.matrix), "H⊗S"): 0,
+        G.CCX: 6,
+        G.CCZ: 6,
+        G.CSWAP: 7,
+        G.controlled(G.X, 3): 14,
+        G.unitary(random_unitary(8, rng), "R3"): 14,
+    }
+    for gate, n in expected.items():
+        assert G.cx_count(gate) == n, gate.name
+
+
+def test_virtual_z_detection():
+    assert all(G.is_virtual_z(g) for g in (G.Z, G.S, G.SDG, G.T, G.rz(0.3), G.p(0.1)))
+    assert not any(G.is_virtual_z(g) for g in (G.I, G.X, G.H, G.SX, G.rx(0.3)))
+
+
+@pytest.mark.parametrize("name", nq.list_hardware())
+def test_hardware_native_costs_and_virtual_z(name):
+    """Gate error = n native CX-type gates' depolarizing error; T1/T2 act for the whole native duration."""
+    prof = nq.get_hardware(name)
+    nm = prof.noise_model(idle=False, readout=False)
+    t1, t2 = prof.durations.single_qubit, prof.durations.two_qubit
+
+    def cost(gate, qubits):
+        op = nq.Circuit(3).append(gate, qubits)[0]
+        d = nm.durations.of(op)
+        faults = nm.gate_faults(0, op, d)
+        gate_err = 1 - np.prod(
+            [1 - f.channel.error_probability for f in faults if f.channel.name != "ThermalRelaxation"]
+        )
+        thermal = [f.channel for f in faults if f.channel.name == "ThermalRelaxation"]
+        assert len(thermal) == op.gate.num_qubits * (d > 0) and all(ch.duration == d for ch in thermal)
+        return d, gate_err
+
+    d_rz, e_rz = cost(G.rz(0.3), [0])
+    assert d_rz == 0 and e_rz == 0  # frame update: free
+    d_cx, e_cx = cost(G.CX, [0, 1])
+    assert d_cx == pytest.approx(t2) and e_cx > 0
+    d_sw, e_sw = cost(G.SWAP, [0, 1])
+    assert d_sw == pytest.approx(3 * t2 + 2 * t1)
+    assert e_sw == pytest.approx(1 - (1 - e_cx) ** 3, rel=1e-9)
+    d_ccx, e_ccx = cost(G.CCX, [0, 1, 2])
+    assert d_ccx == pytest.approx(6 * t2 + 5 * t1)
+    assert e_ccx == pytest.approx(1 - (1 - e_cx) ** 6, rel=1e-9)
+
+
+def test_hardware_cost_model_can_be_switched_off():
+    prof = nq.get_hardware("ibm_heron_r3").with_overrides(native_gate_costs=False, virtual_z=False)
+    nm = prof.noise_model(idle=False, readout=False)
+    op = nq.Circuit(2).swap(0, 1)[0]
+    assert nm.durations.of(op) == prof.durations.two_qubit
+    rz = nq.Circuit(1).rz(0.3, 0)[0]
+    assert nm.durations.of(rz) == prof.durations.single_qubit and nm.gate_faults(0, rz, 1e-9)
+
+
+def test_twirled_t1_leaves_untouched_qubits_alone():
+    """Pauli-twirled T1 would flip a waiting |0> qubit; qubits are not idled before first use."""
+    prof = nq.get_hardware("ibm_eagle_r3")
+    c = nq.Circuit(2).x(1).delay(1, 200e-6).measure_all()
+    for rep in ("exact", "pauli"):
+        r = nq.simulate(c, prof.noise_model(rep, readout=False, gate_error=False), shots=4000, seed=1)
+        assert r.marginal_counts([0]) == {"0": 4000}, rep
+    prog = nq.backends.compile_program(c, prof.noise_model(), idle_before_first_use=True)
+    assert any(getattr(s, "kind", None) == "idle" and s.qubits == (0,) for s in prog.steps)
