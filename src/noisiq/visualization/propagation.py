@@ -117,10 +117,31 @@ def plot_propagation(
                         zorder=1.5,
                     )
 
-    # fault events so far
-    for e in trace.events_for(shot):
+    # fault events so far, numbered in time order (one number per fault / per correction)
+    events = sorted(trace.events_for(shot), key=lambda e: (e.layer, -1 if e.index is None else e.index, e.qubit))
+    numbers: dict = {}
+    for e in events:
+        key = (e.layer, e.index, "corr") if e.kind.startswith("correction") else (e.layer, e.index, e.qubit, e.kind)
+        numbers.setdefault(key, len(numbers) + 1)
+    labelled: set = set()
+    for e in events:
         visible = e.layer < step or (e.kind == "injected" and e.index is None and step == 0 and e.layer == 0)
         if not visible:
+            continue
+        if e.kind.startswith("correction"):
+            key = (e.layer, e.index, "corr")
+            if key in labelled or e.index not in layout.placed:
+                continue
+            labelled.add(key)
+            _mark_correction(
+                ax,
+                layout,
+                circuit[e.index],
+                layout.placed[e.index],
+                style,
+                numbers[key],
+                fired=e.kind == "correction_fired",
+            )
             continue
         color = colors.get(e.pauli, colors["other"])
         if e.index is not None and e.index in layout.placed:
@@ -136,6 +157,18 @@ def plot_propagation(
                 x = layout.x_max - 0.3
             y = layout.qubit_y(e.qubit)
         ax.add_patch(RegularPolygon((x, y), 5, radius=0.12, color=color, ec="white", lw=0.8, zorder=7))
+        if len(numbers) > 1:
+            ax.text(
+                x + 0.15,
+                y + 0.06,
+                str(numbers[(e.layer, e.index, e.qubit, e.kind)]),
+                ha="left",
+                va="center",
+                fontsize=style.fontsize * 0.7,
+                fontweight="bold",
+                color=color,
+                zorder=7.1,
+            )
 
     # badges at the current boundary
     xb = layout.boundary_x(step)
@@ -182,6 +215,46 @@ def plot_propagation(
                 y = layout.qubit_y(inst.qubit)
                 ax.add_patch(Circle((p.x, y), 0.42, fill=False, ec="#d62728", lw=2.2, zorder=6))
     return drawing
+
+
+_CORRECTION_COLOR = "#d97706"
+
+
+def _mark_correction(ax, layout, inst, placed, style, number: int, *, fired: bool) -> None:
+    """Outline a classically controlled gate whose firing differed from the ideal run."""
+    from matplotlib.patches import FancyBboxPatch
+
+    ys = [layout.qubit_y(q) for q in inst.qubits]
+    top, bottom = max(ys), min(ys)
+    pad = 0.1
+    h = style.gate_height
+    ax.add_patch(
+        FancyBboxPatch(
+            (placed.x - placed.width / 2 - pad, bottom - h / 2 - pad),
+            placed.width + 2 * pad,
+            top - bottom + h + 2 * pad,
+            boxstyle="round,pad=0,rounding_size=0.12",
+            fill=False,
+            ec=_CORRECTION_COLOR,
+            lw=2.0,
+            ls="--",
+            zorder=6.5,
+        )
+    )
+    text = f"{number}  wrong correction" if fired else f"{number}  correction skipped"
+    # upper-right corner of the outline: usually free (the next column's gates sit lower or later)
+    ax.text(
+        placed.x + placed.width / 2 + pad + 0.03,
+        top + h / 2 + pad - 0.02,
+        text,
+        ha="left",
+        va="bottom",
+        fontsize=style.fontsize * 0.68,
+        fontweight="bold",
+        color=_CORRECTION_COLOR,
+        zorder=7.1,
+        bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.9),
+    )
 
 
 def _char(trace: PropagationTrace, step: int, q: int, shot: int) -> str:

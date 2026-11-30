@@ -23,7 +23,10 @@ class FaultEvent:
         index: Instruction index (``None`` for idle noise).
         qubit: Affected qubit.
         pauli: ``"X"``, ``"Y"``, ``"Z"`` or ``"other"`` (non-Pauli / readout).
-        kind: ``"gate"``, ``"idle"``, ``"reset"``, ``"readout"``, ``"explicit"`` or ``"injected"``.
+        kind: ``"gate"``, ``"idle"``, ``"reset"``, ``"readout"``, ``"explicit"``, ``"injected"``,
+            ``"correction_fired"`` (a classically controlled gate fired although it would not have
+            in the ideal run) or ``"correction_skipped"`` (it should have fired but did not).
+            For corrections, ``pauli`` is the Pauli the gate applies on that qubit.
     """
 
     shot: int

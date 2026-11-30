@@ -174,3 +174,28 @@ def test_harmful_shot_selection_and_label_stacking():
     assert r.trace.first_faulty_shot() <= shot
     lay = CircuitLayout.from_circuit(nq.Circuit(1).p(np.pi / 8, 0))
     assert lay.to_dict()["instructions"][0]["label"] == "P\nπ/8"
+
+
+def test_wrong_and_skipped_corrections_are_recorded_and_drawn():
+    # Readout error on the syndrome bit: the correction fires without a real error.
+    c = nq.Circuit(2)
+    c.measure(0)
+    c.c_if(0).x(1)
+    c.measure(1)
+    r = nq.simulate(c, NoiseModel().add_readout_error(1.0, qubits=[0]), shots=5, seed=1, trace_shots=2)
+    kinds = {e.kind for e in r.trace.events_for(0)}
+    assert {"readout", "correction_fired"} <= kinds
+    # An X on the syndrome qubit before measurement makes a needed correction get skipped.
+    c2 = nq.Circuit(2).x(0)
+    c2.measure(0)
+    c2.c_if(0).x(1)
+    c2.measure(1)
+    t = nq.propagate(c2, "X", 0, after=0)
+    assert any(e.kind == "correction_skipped" for e in t.events)
+    nq.plot_propagation(r)
+    nq.plot_propagation(t)
+
+
+def test_ghz_uncompute_has_single_barrier():
+    c = nq.algorithms.ghz(5, uncompute=True)
+    assert sum(inst.name == "BARRIER" for inst in c) == 1

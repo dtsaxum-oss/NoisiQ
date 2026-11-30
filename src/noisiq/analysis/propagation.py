@@ -129,6 +129,7 @@ def propagate(
             fx[0, q, 0] ^= x
             fz[0, q, 0] ^= z
     events = [FaultEvent(0, inj_layer, after, q, ch, "injected") for ch, q in zip(pauli, qubits) if ch != "I"]
+    events += run.events  # e.g. corrections that fired differently because of the error
     return PropagationTrace(
         circuit=circuit,
         kind="pauli",

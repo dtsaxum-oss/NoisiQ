@@ -95,8 +95,9 @@ def ghz(n: int, *, layout: str = "chain", uncompute: bool = False, measure: bool
     else:
         raise ValueError("layout must be 'chain', 'star' or 'tree'.")
     if uncompute:
+        inverse = c.inverse()  # take it before the barrier so the barrier appears once
         c.barrier()
-        c.compose(c.inverse())
+        c.compose(inverse)
         c.name = f"ghz_{n}_echo"
     return c.measure_all() if measure else c
 

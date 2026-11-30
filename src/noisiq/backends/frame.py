@@ -218,6 +218,13 @@ class _Run:
         tog_r = (fire_ideal != fire_ref).astype(np.uint8)
         tog_e = (fire_act != fire_ideal).astype(np.uint8)
         px, pz = g.pauli_bits
+        if self.T:
+            for sh in np.flatnonzero(tog_e[: self.T]):
+                kind = "correction_fired" if fire_act[sh] else "correction_skipped"
+                for j, q in enumerate(s.qubits):
+                    p = {(1, 0): "X", (1, 1): "Y", (0, 1): "Z"}.get((int(px[j]), int(pz[j])))
+                    if p:
+                        self.events.append(FaultEvent(int(sh), s.layer, s.index, q, p, kind))
         for j, q in enumerate(s.qubits):
             if px[j]:
                 self.Rx[q] ^= tog_r
