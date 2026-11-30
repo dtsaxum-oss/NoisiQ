@@ -268,6 +268,24 @@ def test_hardware_profiles_build_models(name):
     assert prof.describe()["name"] == name
 
 
+@pytest.mark.parametrize("name", nq.list_hardware())
+def test_hardware_profiles_are_self_consistent(name):
+    """T1/T2 decoherence alone must not exceed the quoted gate error, and provenance is recorded."""
+    prof = nq.get_hardware(name)
+    assert prof.thermal_infidelity(prof.durations.single_qubit, 1) < prof.single_qubit_error
+    assert prof.thermal_infidelity(prof.durations.two_qubit, 2) < prof.two_qubit_error
+    assert prof.references
+
+
+def test_hardware_estimated_fields_are_validated():
+    prof = nq.get_hardware("ionq_aria")
+    assert "t1" in prof.describe()["estimated"]
+    with pytest.raises(ValueError):
+        prof.with_overrides(estimated=("not_a_field",))
+    with pytest.raises(ValueError):
+        prof.with_overrides(estimated=("durations.nope",))
+
+
 def test_hardware_gate_error_matches_datasheet_infidelity():
     """Thermal + depolarizing contributions must add up to the quoted 2q infidelity."""
     prof = nq.get_hardware("ibm_eagle_r3")

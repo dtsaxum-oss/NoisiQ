@@ -80,7 +80,7 @@ nq.plot_propagation(trace)
 | Module | Contents |
 |---|---|
 | `noisiq.ir` | `Circuit`, gate library (Pauli, Clifford, T, rotations, U, controlled gates, Toffoli, custom unitaries), X/Y/Z measurements, reset, delay, barriers, classical feed-forward |
-| `noisiq.noise` | Pauli / depolarizing / bit- & phase-flip, amplitude & phase damping, thermal relaxation (T1+T2), coherent rotations, general Kraus, readout error, quasi-static detuning; rule-based `NoiseModel`; hardware profiles (IBM, IonQ, Quantinuum) |
+| `noisiq.noise` | Pauli / depolarizing / bit- & phase-flip, amplitude & phase damping, thermal relaxation (T1+T2), coherent rotations, general Kraus, readout error, quasi-static detuning; rule-based `NoiseModel`; hardware profiles (IBM, Google, IQM, Rigetti, IonQ, Quantinuum, AQT, neutral atoms), with sources and estimated values flagged |
 | `noisiq.backends` | `simulate()`; `frame` (vectorized Pauli frames, any size), `statevector` (universal, ≤26 qubits), `density_matrix` (exact, ≤10 qubits), `aer` (optional) |
 | `noisiq.analysis` | exact error propagation (`propagate`), fault spread |
 | `noisiq.visualization` | circuit drawer, heatmaps, propagation plots/animations, error budget, counts, comparisons, density matrices, Bloch spheres |

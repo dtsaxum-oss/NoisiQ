@@ -3,6 +3,21 @@
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 minor versions may break the API.
 
+## [Unreleased]
+
+### Added
+- Hardware profiles `google_willow`, `iqm_emerald`, `rigetti_cepheus`, `quantinuum_helios`,
+  `aqt_ibex` and `quera_rb_array`.
+- `HardwareProfile.estimated` lists values that are informed estimates rather than published
+  figures; shown by `describe()`.
+
+### Changed
+- Audited the built-in profiles against independent benchmarks (November 2026).
+  `ibm_heron_r3`: 2q error 3.0e-3 → 1.57e-3, CZ 200 → 88 ns, 1q 50 → 32 ns, measure 1.2 → 2.18 µs.
+  `ionq_forte`: 2q error 4e-3 → 7e-3 (independent median), 2q gate 600 → 950 µs.
+  `quantinuum_h2`: 1q 3e-5 → 1.9e-5, 2q 1.5e-3 → 1.05e-3, SPAM 2e-3 → 1.47e-3.
+  `ionq_aria`: 1q 6e-4 → 5e-4. Simulated results with these profiles change accordingly.
+
 ## [0.2.0] — 2026-11-19
 
 Complete overhaul for public release. See `docs/development/audit-2026-11.md` for the problems
