@@ -1,0 +1,376 @@
+<title>NoisiQ Feature Tour</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<!-- Template for examples/06_showcase.py, which replaces __FACTS__ with the generated numbers. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one reading column; figures sit on white plates (they are matplotlib output)
+   inside theme-aware panels. Pauli colors carry meaning. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --plate: #ffffff; --fg: #16181d; --muted: #5b6270;
+  --line: #dfe3ea; --accent: #c2410c; --accent-soft: #fde8d8;
+  --x: #d62728; --y: #9467bd; --z: #1f77b4; --code-bg: #f0f2f6; --good: #15803d;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111318; --panel: #1a1d24; --plate: #ffffff; --fg: #e8eaf0; --muted: #a2a9b8;
+    --line: #2c313c; --accent: #fb923c; --accent-soft: #3a2416; --code-bg: #232733;
+    --x: #f26b6b; --y: #b99be0; --z: #6aaee6; --good: #4ade80; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111318; --panel: #1a1d24; --plate: #ffffff; --fg: #e8eaf0; --muted: #a2a9b8;
+  --line: #2c313c; --accent: #fb923c; --accent-soft: #3a2416; --code-bg: #232733;
+  --x: #f26b6b; --y: #b99be0; --z: #6aaee6; --good: #4ade80; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 15.5px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+img { max-width: 100%; }
+.wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 5vw, 3.1rem); letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.4rem, 3vw, 1.85rem); letter-spacing: -0.01em; }
+h3 { font-size: 1.08rem; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+.eyebrow { font: 600 0.74rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+code, pre, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+:not(pre) > code { background: var(--code-bg); padding: 1px 6px; border-radius: 5px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+      overflow-x: auto; margin: 0; line-height: 1.55; }
+.kw { color: var(--accent); }
+section { display: grid; gap: 18px; }
+.head { display: grid; gap: 8px; }
+header { padding-top: 48px; display: grid; gap: 16px; }
+header p { font-size: 1.08rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px 26px; padding-top: 6px; }
+.fact { display: grid; }
+.fact b { font: 600 1.25rem var(--font-display); font-variant-numeric: tabular-nums; }
+.fact span { color: var(--muted); font-size: 0.85rem; }
+.plate { background: var(--plate); border: 1px solid var(--line); border-radius: 12px; padding: 10px; overflow-x: auto; }
+.plate img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+figure { margin: 0; display: grid; gap: 8px; min-width: 0; }
+figcaption { color: var(--muted); font-size: 0.88rem; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; }
+.stepper { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { border: 0; border-right: 1px solid var(--line); border-radius: 0; }
+.seg button:last-child { border-right: 0; }
+button { font: 600 0.9rem var(--font-body); color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+         border-radius: 9px; padding: 7px 13px; cursor: pointer; }
+button:hover { background: var(--code-bg); }
+button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=range] { flex: 1 1 200px; accent-color: var(--accent); min-width: 0; }
+.frame { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.pstr { font: 600 1.35rem var(--font-mono); letter-spacing: 0.18em; }
+.pstr .X { color: var(--x); } .pstr .Y { color: var(--y); } .pstr .Z { color: var(--z); } .pstr .I { color: var(--muted); opacity: .55; }
+.trail { font: 0.8rem var(--font-mono); color: var(--muted); overflow-x: auto; white-space: nowrap; max-width: 100%; }
+.trail span.on { color: var(--fg); font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabpanel { display: grid; gap: 12px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 320px; }
+th, td { text-align: left; padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line); }
+th { font: 600 0.78rem var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+td.good { color: var(--good); font-weight: 600; }
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 10px 10px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.88rem; color: var(--muted); }
+.legend b { color: var(--fg); }
+footer { border-top: 1px solid var(--line); padding-top: 24px; display: grid; gap: 12px; }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">NoisiQ 0.2 · feature tour</span>
+  <h1>See where quantum errors happen, and where they go.</h1>
+  <p class="muted">Every picture and number on this page was produced by the current NoisiQ package (branch <code>NovemberCleaning</code>, regenerated with <code>python examples/06_showcase.py</code>). Build any circuit, attach a noise model, simulate it, and look at the result.</p>
+  <div class="facts">
+    <div class="fact"><b>~440</b><span>tests, all passing</span></div>
+    <div class="fact"><b>4</b><span>simulation engines</span></div>
+    <div class="fact"><b>300 qubits</b><span>10,000 shots in <span id="bigS"></span> s</span></div>
+    <div class="fact"><b>1 renderer</b><span>for every circuit picture</span></div>
+  </div>
+</header>
+
+<section id="propagation">
+  <div class="head">
+    <span class="eyebrow">Error propagation</span>
+    <h2>Inject one error and step through the circuit</h2>
+    <p>A 5-qubit GHZ circuit followed by its own inverse (the "upside-down" GHZ). An error is placed on qubit 2 right after the second CNOT. CNOTs copy X errors from control to target and Z errors the other way.</p>
+  </div>
+  <div class="stepper" aria-label="Error propagation stepper">
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Injected error">
+        <button id="btnX" aria-pressed="true">Inject X</button>
+        <button id="btnZ" aria-pressed="false">Inject Z</button>
+      </div>
+      <button id="prev" aria-label="Previous layer">◀</button>
+      <button id="play">Play</button>
+      <button id="next" aria-label="Next layer">▶</button>
+      <input id="step" type="range" min="0" max="10" value="0" aria-label="Layer">
+    </div>
+    <div class="frame">
+      <span class="muted">After layer <b id="stepLabel" class="mono">0 / 10</b></span>
+      <span class="pstr" id="pstr" aria-live="polite"></span>
+    </div>
+    <div class="trail" id="trail"></div>
+    <div class="plate"><img id="propImg" src="img/prop_X_00.png" alt="Circuit with the current error frame highlighted" width="510" height="296"></div>
+  </div>
+  <p class="muted" id="propNote"></p>
+  <pre><code>trace = nq.propagate(nq.algorithms.ghz(5, uncompute=<span class="kw">True</span>), <span class="kw">"X"</span>, qubit=2, after=2)
+trace.pauli_strings()            <span class="muted"># ['IIIII', 'IIIII', 'IIIII', 'IIXII', 'IIXXI', 'IIXXX', ...]</span>
+nq.plot_propagation(trace, step=4)
+nq.save_animation(nq.animate_propagation(trace), <span class="kw">"echo.gif"</span>)</code></pre>
+</section>
+
+<section id="circuits">
+  <div class="head">
+    <span class="eyebrow">Circuits</span>
+    <h2>Any circuit, not just the demo ones</h2>
+    <p>Library gates, rotations with exact angles, Toffoli and controlled phases, custom unitaries, X/Y/Z-basis measurement, reset, delays, and classically controlled gates. Ready-made textbook circuits are one call away and take a size.</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Circuit examples" id="ctabs"></div>
+  <div class="tabpanel">
+    <div class="plate"><img id="cimg" src="img/circuit_custom.png" alt="Circuit diagram"></div>
+    <pre><code id="ccode"></code></pre>
+  </div>
+</section>
+
+<section id="heatmaps">
+  <div class="head">
+    <span class="eyebrow">Where errors come from</span>
+    <h2>Heatmaps measured from the simulation</h2>
+    <p>A distance-3 repetition code with one round of syndrome measurement and feed-forward corrections, under depolarizing gate noise, idle dephasing and 1% readout error. 20,000 shots ran on the stabilizer engine. The glow around each gate is how often a fault fired there; the bands on the wires are idle-time faults.</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Heatmap metric">
+    <button id="hmRate" aria-pressed="true">Fault rate</button>
+    <button id="hmBurden" aria-pressed="false">Error burden</button>
+  </div>
+  <figure>
+    <div class="plate"><img id="hmImg" src="img/heat_rate.png" alt="Error heatmap of a repetition code"></div>
+    <figcaption id="hmCap">Fault rate: probability that a noise event fired at each gate and qubit, with values printed under each gate.</figcaption>
+  </figure>
+  <div class="grid2">
+    <figure>
+      <div class="plate"><img src="img/budget.png" alt="Error budget bar chart with percentage shares" loading="lazy"></div>
+      <figcaption>Error budget, ranked by burden with each source's share. The syndrome CNOTs dominate.</figcaption>
+    </figure>
+    <figure>
+      <div class="plate"><img src="img/qubit_errors.png" alt="Stacked bar chart of X, Y, Z and other faults per qubit" loading="lazy"></div>
+      <figcaption>Faults per qubit, split into X, Y, Z and non-Pauli or readout events.</figcaption>
+    </figure>
+  </div>
+  <div class="callout"><p><b>Halos follow the noise model.</b> The same GHZ circuit, simulated twice: errors on the Hadamard only, then on the CNOTs only. The old heatmap drew the same halos for both.</p></div>
+  <div class="grid2">
+    <figure><div class="plate"><img src="img/heat_H.png" alt="Heatmap with errors only on the Hadamard" loading="lazy"></div><figcaption>5% depolarizing on H only.</figcaption></figure>
+    <figure><div class="plate"><img src="img/heat_CX.png" alt="Heatmap with errors only on the CNOTs" loading="lazy"></div><figcaption>5% two-qubit depolarizing on CX only.</figcaption></figure>
+  </div>
+  <pre><code>result = nq.simulate(code, noise, shots=20_000, seed=4, trace_shots=40)
+nq.plot_error_heatmap(result, annotate=<span class="kw">True</span>)       <span class="muted"># fault rate</span>
+nq.plot_error_heatmap(result, metric=<span class="kw">"burden"</span>)     <span class="muted"># rate × how many outputs it corrupts</span>
+nq.plot_error_budget(result, metric=<span class="kw">"burden"</span>)</code></pre>
+</section>
+
+<section id="noisy">
+  <div class="head">
+    <span class="eyebrow">A real noisy shot</span>
+    <h2>Replay what happened in one sampled shot</h2>
+    <p>With <code>trace_shots=40</code> the simulator records the exact error frame of the first shots, and the animation picks the first one where an error reached a measured bit.</p>
+    <div class="legend">
+      <span><b>★ 1, 2…</b> faults, numbered in time order, above the gate where they fired</span>
+      <span><b>Colored trail</b> where the error travelled</span>
+      <span><b>Amber dashed box</b> a correction that fired (or was skipped) because of an error</span>
+      <span><b>Red ring</b> a measurement that came out wrong</span>
+    </div>
+    <p>In this shot, X faults hit both syndrome ancillas (1 and 2). Both parity checks fire, which is the pattern an error on data qubit 1 would produce, so the classically controlled correction (3) puts an X on q1 and its readout flips. Each error stayed on its own qubit; the decoder made the wrong call. One fault is fixable; two can fool a distance-3 code.</p>
+  </div>
+  <div class="grid2">
+    <figure>
+      <div class="plate"><img src="img/noisy_trace.gif" alt="Animation of the sampled errors moving through the repetition code" loading="lazy"></div>
+      <figcaption>Layer by layer.</figcaption>
+    </figure>
+    <figure>
+      <div class="plate"><img src="img/noisy_final.png" alt="Final frame with two numbered faults, the wrong correction outlined, and three flipped readouts" loading="lazy"></div>
+      <figcaption>End of the shot.</figcaption>
+    </figure>
+  </div>
+  <p class="muted">Across all 20,000 shots: fault-free <span class="mono" id="ff"></span>, wrong measured bit <span class="mono" id="oe"></span>. Most faults turn out harmless.</p>
+  <figure>
+    <div class="plate"><img src="img/teleport_wrong_correction.png" alt="Teleportation with an injected X error that triggers a wrong Z correction" loading="lazy"></div>
+    <figcaption>The same markers work for hand-injected errors. In teleportation, an X on q0 just before its readout (1) flips that bit, the Z correction on q2 fires when it should not (2), and the teleported |+⟩ is read out wrong in the X basis.</figcaption>
+  </figure>
+</section>
+
+<section id="physics">
+  <div class="head">
+    <span class="eyebrow">Beyond Pauli noise</span>
+    <h2>T1, T2 and coherent errors on non-Clifford circuits</h2>
+    <p>A 4-qubit QFT on the IBM Eagle r3 profile (T1, T2 and gate errors as Kraus channels). Errors no longer stay Pauli errors after T or phase gates, so the trajectory engine shows how far each qubit's state drifts from ideal instead. Fidelity to ideal: <b class="mono" id="qftF"></b>.</p>
+  </div>
+  <div class="grid2">
+    <figure><div class="plate"><img src="img/qft_heat.png" alt="Heatmap of the QFT on IBM Eagle noise" loading="lazy"></div><figcaption>Fault rates, including relaxation events during idle periods.</figcaption></figure>
+    <figure><div class="plate"><img src="img/qft_deviation.png" alt="Per-qubit deviation from the ideal state after the QFT" loading="lazy"></div><figcaption>Deviation trace for one shot: q3 relaxes from |1⟩ to |0⟩ during layer 5 (star), its state is now orthogonal to the ideal one, and the final SWAP carries the damage to q0.</figcaption></figure>
+  </div>
+  <div class="grid2">
+    <figure><div class="plate"><img src="img/qft_bloch.png" alt="Bloch vectors of each qubit" loading="lazy"></div><figcaption>Per-qubit Bloch vectors after the QFT; shorter arrows mean mixed states.</figcaption></figure>
+    <figure>
+      <div class="plate"><img src="img/coherent.png" alt="Coherent errors grow quadratically while the twirled model grows linearly" loading="lazy"></div>
+      <figcaption>A small over-rotation repeated 28 times: exact coherent model <b class="mono" id="cohA"></b> vs Pauli-twirled approximation <b class="mono" id="cohB"></b>. Coherent errors add in amplitude.</figcaption>
+    </figure>
+  </div>
+  <pre><code>nq.simulate(qft, nq.get_hardware(<span class="kw">"ibm_eagle_r3"</span>).noise_model(), shots=600, trace_shots=40)
+nq.explain(<span class="kw">"thermal_relaxation"</span>)      <span class="muted"># prints the math behind the channel</span></code></pre>
+</section>
+
+<section id="suppression">
+  <div class="head">
+    <span class="eyebrow">Suppression and correction</span>
+    <h2>Dynamical decoupling and a repetition code that actually help</h2>
+    <p>A qubit in |+⟩ waits 20 µs while its frequency drifts randomly from shot to shot (30 kHz). Echo pulses cancel the drift because it is constant within a shot. If the same noise is modelled as memoryless Pauli noise, decoupling cannot help, which is why the noise model matters.</p>
+  </div>
+  <div class="grid2">
+    <figure><div class="plate"><img src="img/dd_circuit.png" alt="Ramsey circuit with XY4 pulses inserted into the wait" loading="lazy"></div><figcaption><code>apply_dd(circuit, "XY4")</code> splits the wait and inserts pulses whose product is the identity.</figcaption></figure>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Run</th><th>P(error)</th></tr></thead>
+        <tbody id="ddTable"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Physical bit-flip p</th><th>Logical error (d = 3)</th><th>Improvement</th></tr></thead>
+        <tbody id="qecTable"></tbody>
+      </table>
+    </div>
+    <p class="muted">The distance-3 bit-flip code measures two parities mid-circuit, then a classically controlled X fixes the flagged qubit. In this range the encoded qubit beats a bare one, and the gap grows quickly as p drops.</p>
+  </div>
+</section>
+
+<section id="scale">
+  <div class="head">
+    <span class="eyebrow">Hardware and scale</span>
+    <h2>Compare devices; scale to hundreds of qubits</h2>
+    <p>Bernstein–Vazirani with a 7-bit secret under every built-in device profile (Pauli-twirled, stabilizer engine). Clifford circuits run on a vectorized Pauli-frame engine: a 300-qubit GHZ with 10,000 shots takes about a second.</p>
+  </div>
+  <figure><div class="plate"><img src="img/hardware.png" alt="Output error rate of Bernstein-Vazirani on five hardware profiles" loading="lazy"></div><figcaption>Output error rate per device: the fraction of shots in which any measured bit differs from the ideal run.</figcaption></figure>
+</section>
+
+<footer>
+  <h3>Try it</h3>
+  <pre><code>git checkout NovemberCleaning
+pip install -e ".[dev]"
+python examples/01_quickstart.py        <span class="muted"># six scripts in examples/, plus examples/tour.ipynb</span>
+python examples/06_showcase.py          <span class="muted"># rebuilds this page in examples/output/showcase/</span>
+pytest</code></pre>
+  <p class="muted">Docs live in <code>docs/</code>: getting started, concepts, backends, visualization, the generated math reference, and a maintainer guide. The audit and overhaul plan are in <code>docs/development/</code>.</p>
+</footer>
+</div>
+
+<script>
+const FACTS = __FACTS__;
+
+/* ---------- propagation stepper ---------- */
+const N = FACTS.echo_layers;
+let pauli = "X", step = 0, timer = null;
+const img = document.getElementById("propImg"), range = document.getElementById("step");
+range.max = N;
+const pad = n => String(n).padStart(2, "0");
+for (const p of ["X", "Z"]) for (let s = 0; s <= N; s++) { const i = new Image(); i.src = `img/prop_${p}_${pad(s)}.png`; }
+const NOTES = {
+  X: "X on q2 spreads down the chain (control → target), then the uncompute adds the same X a second time to those qubits; X·X = I, so it funnels back onto q2.",
+  Z: "Z moves the other way (target → control). q2 is only a control during compute, so nothing happens; in the uncompute each CNOT kicks the Z one qubit up, nothing cancels, and the final H turns q0's Z into X.",
+};
+function colored(str) { return [...str].map(c => `<span class="${c}">${c}</span>`).join(""); }
+function render() {
+  img.src = `img/prop_${pauli}_${pad(step)}.png`;
+  range.value = step;
+  document.getElementById("stepLabel").textContent = `${step} / ${N}`;
+  const frames = FACTS["echo_" + pauli];
+  document.getElementById("pstr").innerHTML = colored(frames[step]);
+  document.getElementById("trail").innerHTML = frames.map((f, i) => `<span class="${i === step ? "on" : ""}">${f}</span>`).join(" → ");
+  document.getElementById("propNote").textContent = NOTES[pauli];
+  document.getElementById("btnX").setAttribute("aria-pressed", pauli === "X");
+  document.getElementById("btnZ").setAttribute("aria-pressed", pauli === "Z");
+}
+function stop() { clearInterval(timer); timer = null; document.getElementById("play").textContent = "Play"; }
+document.getElementById("btnX").onclick = () => { pauli = "X"; render(); };
+document.getElementById("btnZ").onclick = () => { pauli = "Z"; render(); };
+document.getElementById("prev").onclick = () => { stop(); step = Math.max(0, step - 1); render(); };
+document.getElementById("next").onclick = () => { stop(); step = Math.min(N, step + 1); render(); };
+range.oninput = () => { stop(); step = +range.value; render(); };
+document.getElementById("play").onclick = () => {
+  if (timer) return stop();
+  if (step >= N) step = 0;
+  document.getElementById("play").textContent = "Pause";
+  timer = setInterval(() => { if (step >= N) return stop(); step++; render(); }, 750);
+};
+render();
+
+/* ---------- circuit gallery ---------- */
+const CIRCUITS = [
+  ["Anything goes", "circuit_custom.png",
+`c = nq.Circuit(4)
+c.h(range(3)).cx(0, 3).rz(np.pi / 4, 1).ccx(0, 1, 2)
+c.unitary(my_matrix, [3], name="MyGate")        # any unitary
+c.cp(np.pi / 8, 2, 3).swap(0, 1).measure(2, basis="X")
+c.c_if(0).z(3)                                    # feed-forward on clbit 0
+c.reset(2).delay(1, 2e-6).measure_all()`],
+  ["QFT", "circuit_qft.png", `nq.algorithms.qft(4)                  # inverse=True, input_state="0101", ...`],
+  ["Grover", "circuit_grover.png", `nq.algorithms.grover(3, marked="101")  # multi-controlled Z oracles`],
+  ["Teleportation", "circuit_teleport.png", `nq.algorithms.teleportation(prepare=None, measure_basis="Z")`],
+  ["Repetition code", "circuit_repetition.png", `nq.algorithms.repetition_code(3, rounds=1, basis="bit")   # or "phase"`],
+];
+const tabs = document.getElementById("ctabs");
+CIRCUITS.forEach(([name, file, code], i) => {
+  const b = document.createElement("button");
+  b.textContent = name; b.setAttribute("role", "tab"); b.setAttribute("aria-pressed", i === 0);
+  b.onclick = () => {
+    [...tabs.children].forEach(x => x.setAttribute("aria-pressed", x === b));
+    document.getElementById("cimg").src = "img/" + file;
+    document.getElementById("cimg").alt = name + " circuit diagram";
+    document.getElementById("ccode").textContent = code;
+  };
+  tabs.appendChild(b);
+});
+document.getElementById("ccode").textContent = CIRCUITS[0][2];
+
+/* ---------- heatmap toggle ---------- */
+const hm = {rate: ["img/heat_rate.png", "Fault rate: probability that a noise event fired at each gate and qubit, with values printed under each gate."],
+            burden: ["img/heat_burden.png", "Error burden: fault rate weighted by how many measured bits the fault flips after it propagates. Faults on the syndrome-extraction CNOTs matter most."]};
+function setHm(k) {
+  document.getElementById("hmImg").src = hm[k][0];
+  document.getElementById("hmCap").textContent = hm[k][1];
+  document.getElementById("hmRate").setAttribute("aria-pressed", k === "rate");
+  document.getElementById("hmBurden").setAttribute("aria-pressed", k === "burden");
+}
+document.getElementById("hmRate").onclick = () => setHm("rate");
+document.getElementById("hmBurden").onclick = () => setHm("burden");
+
+/* ---------- numbers ---------- */
+const pct = v => (100 * v).toFixed(v < 0.01 ? 2 : 1) + "%";
+document.getElementById("bigS").textContent = FACTS.big.seconds.toFixed(2);
+document.getElementById("ff").textContent = pct(FACTS.rep_fault_free);
+document.getElementById("oe").textContent = pct(FACTS.rep_output_error);
+document.getElementById("qftF").textContent = `${FACTS.qft_fidelity[0]} ± ${FACTS.qft_fidelity[1]}`;
+document.getElementById("cohA").textContent = pct(FACTS.coherent_28[0]);
+document.getElementById("cohB").textContent = pct(FACTS.coherent_28[1]);
+document.getElementById("ddTable").innerHTML = Object.entries(FACTS.dd).map(([k, v]) =>
+  `<tr><td>${k}</td><td class="${v < 0.01 ? "good" : ""}">${pct(v)}</td></tr>`).join("");
+document.getElementById("qecTable").innerHTML = Object.entries(FACTS.qec).map(([p, v]) =>
+  `<tr><td>${pct(+p)}</td><td class="good">${pct(v)}</td><td>${(+p / v).toFixed(0)}× lower</td></tr>`).join("");
+</script>
