@@ -180,7 +180,7 @@ The formula behind every channel, metric, and hardware conversion is stored once
 \label{sec:hardware}
 
 \begin{table*}[t]
-\caption{Built-in hardware profiles in NoisiQ~\nqVersion{} (generated from the library's registry). $T_1$ and $T_2$ are median or mean coherence times; $\epsilon_1$, $\epsilon_2$, and $\epsilon_{\mathrm{ro}}$ are average single-qubit gate, two-qubit gate, and readout errors; $t_1$, $t_2$, and $t_m$ are single-qubit gate, two-qubit gate, and measurement durations. A dagger ($\dagger$) marks values that no cited source reports directly and that are informed estimates; each profile's notes in the code explain the reasoning. Independent measurements are preferred over vendor figures where both exist.}
+\caption{Built-in hardware profiles in NoisiQ~\nqVersion{} (generated from the library's registry). $T_1$ and $T_2$ are median or mean coherence times; $\epsilon_1$, $\epsilon_2$, and $\epsilon_{\mathrm{ro}}$ are average single-qubit gate, two-qubit gate, and readout errors; $t_1$, $t_2$, and $t_m$ are single-qubit gate, two-qubit gate, and measurement durations. A dagger ($\dagger$) marks values that no cited source reports directly and that are informed estimates, and each profile's notes in the code explain the reasoning. Independent measurements are preferred over vendor figures where both exist.}
 \label{tab:profiles}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -193,7 +193,7 @@ Device & $T_1$ & $T_2$ & $\epsilon_1$ & $\epsilon_2$ & $\epsilon_{\mathrm{ro}}$ 
 \end{ruledtabular}
 \end{table*}
 
-A \code{HardwareProfile} stores a device's published figures: $T_1$, $T_2$, average single- and two-qubit gate infidelities $r_1$ and $r_2$ (typically from randomized benchmarking~\cite{magesan2011scalable}), readout error, and gate and measurement durations. It also records its sources, published GHZ-state results, and the list of fields that are estimates. \tabref{tab:profiles} lists the eleven built-in profiles: IBM Heron~r3 and Eagle~r3, Google Willow, IQM Emerald, Rigetti Cepheus, IonQ Forte and Aria, Quantinuum H2 and Helios, AQT IBEX, and a reconfigurable $^{87}$Rb neutral-atom array. The values were audited in November 2026. Where an independent cross-platform benchmark exists~\cite{hernandez2026ghz}, its median calibration values are used in preference to vendor specifications; for IonQ Forte, for example, the profile uses the independently reported median two-qubit direct-randomized-benchmarking error of $7\times10^{-3}$~\cite{romero2025protein} rather than the vendor's lower figure. Fields that no source reports, such as measurement durations on several platforms or $T_1$ for hyperfine ion qubits, are flagged as estimates and shown as such by \code{describe()}.
+A \code{HardwareProfile} stores a device's published figures: $T_1$, $T_2$, average single- and two-qubit gate infidelities $r_1$ and $r_2$ (typically from randomized benchmarking~\cite{magesan2011scalable}), readout error, and gate and measurement durations. It also records its sources, published GHZ-state results, and the list of fields that are estimates. \tabref{tab:profiles} lists the eleven built-in profiles: IBM Heron~r3 and Eagle~r3, Google Willow, IQM Emerald, Rigetti Cepheus, IonQ Forte and Aria, Quantinuum H2 and Helios, AQT IBEX, and a reconfigurable $^{87}$Rb neutral-atom array. The values were audited in November 2026. Where an independent cross-platform benchmark exists~\cite{hernandez2026ghz}, its median calibration values are used in preference to vendor specifications. For IonQ Forte, for example, the profile uses the independently reported median two-qubit direct-randomized-benchmarking error of $7\times10^{-3}$~\cite{romero2025protein} rather than the vendor's lower figure. Fields that no source reports, such as measurement durations on several platforms or $T_1$ for hyperfine ion qubits, are flagged as estimates and shown as such by \code{describe()}.
 
 \code{noise\_model()} converts a profile into a noise model in five steps.
 \begin{enumerate}
@@ -205,14 +205,14 @@ A \code{HardwareProfile} stores a device's published figures: $T_1$, $T_2$, aver
 \end{enumerate}
 The \code{representation} argument returns the model either with its exact channels or twirled. A test simulates one native single- and two-qubit gate under every registered profile and checks that the resulting average infidelity reproduces the profile's datasheet value.
 
-The profiles have known limitations, which are recorded in the code. Trapped-ion and neutral-atom processors have effectively unlimited $T_1$, and their idle error is dominated by ion or atom transport rather than by the gate-time idling that NoisiQ models; idle error on deep circuits is therefore underestimated for these platforms. Connectivity, routing, crosstalk, leakage, and atom loss are not modeled. The profiles are therefore best used as calibrated starting points, which a user can adjust to a specific device and date with \code{with\_overrides()}.
+The profiles have known limitations, which are recorded in the code. Trapped-ion and neutral-atom processors have effectively unlimited $T_1$, and their idle error is dominated by ion or atom transport rather than by the gate-time idling that NoisiQ models. Idle error on deep circuits is therefore underestimated for these platforms. Connectivity, routing, crosstalk, leakage, and atom loss are also not modeled in this version of NoisiQ (0.3.0). The profiles are therefore best used as calibrated starting points, which a user can adjust to a specific device and date with \code{with\_overrides()}.
 
 % =====================================================================
 \section{Simulation backends}
 \label{sec:backends}
 
 \begin{table}[t]
-\caption{Simulation backends. All support mid-circuit measurement in any Pauli basis, reset, readout error, and feed-forward; the frame backend requires classically controlled gates to be Paulis, and the Aer bridge supports single-bit conditions. Qubit limits are the defaults.}
+\caption{Simulation backends. All support mid-circuit measurement in any Pauli basis, reset, readout error, and feed-forward. The frame backend requires classically controlled gates to be Paulis, and the Aer bridge supports single-bit conditions. Qubit limits are the defaults.}
 \label{tab:backends}
 \footnotesize
 \begin{ruledtabular}
@@ -227,7 +227,7 @@ Backend & Gates & Noise & Qubits \\
 \end{ruledtabular}
 \end{table}
 
-\tabref{tab:backends} summarizes the four backends. With \code{backend="auto"}, \code{simulate} selects the frame backend whenever every gate is Clifford, every conditioned gate is a Pauli, and every channel is Pauli; otherwise it selects the statevector backend and reports the reason (for example, the names of the non-Clifford gates).
+\tabref{tab:backends} summarizes the four backends. With \code{backend="auto"}, \code{simulate} selects the frame backend whenever every gate is Clifford, every conditioned gate is a Pauli, and every channel is Pauli. Otherwise it selects the statevector backend and reports the reason (for example, the names of the non-Clifford gates).
 
 \paragraph{Pauli frames.}
 The frame backend follows the approach of Stim~\cite{gidney2021stim}. Clifford circuits can be simulated efficiently in the stabilizer formalism~\cite{gottesman1998heisenberg,aaronson2004improved}. A single noiseless reference shot is run with Stim's tableau simulator. Every other shot is described relative to it by Pauli frames~\cite{knill2005quantum}, stored as bit arrays of shape $(n_\text{qubits}, n_\text{shots})$ and updated for all shots at once by multiplying with the gate's binary symplectic matrix, which is obtained from its tableau. Two frames are kept per shot. The error frame $E$ is the Pauli operator that relates the noisy shot to an ideal shot with the same measurement randomness; the randomization frame $R$ injects random $Z$ (or $X$, $Y$) components after preparations and measurements so that measurements with random outcomes are sampled correctly. A measured bit equals the reference bit XOR the corresponding component of $E \oplus R$, and the bit is wrong exactly when $E$ anticommutes with the measured Pauli. Pauli feed-forward is handled by toggling the frame in shots whose condition differs from the reference. Separating $E$ from $R$ is what makes error attribution exact: $E$ contains only what noise did, and it is this operator that the propagation views draw. The cost is $O(n_\text{gates}\,n_\text{shots})$ bit operations.

@@ -79,8 +79,22 @@ fixed seeds and total-variation-distance tolerances sized for their shot counts.
 * Frame backend: conditional gates must be Paulis; noise must be Pauli (or twirled).
 * Statevector backend: ≤ 26 qubits; Kraus sampling is per shot (vectorized over a chunk).
 * Aer backend: single-bit conditions only; readout error with feed-forward unsupported.
-* Not modelled yet: leakage, crosstalk between neighbouring idle qubits (needs a coupling
-  map), non-zero temperature relaxation, QEC decoders beyond the d=3 lookup table.
+* Not modelled yet: non-zero temperature relaxation, QEC decoders beyond the d=3 lookup
+  table.
+* Connectivity, crosstalk, routing, leakage and atom loss (suggested order):
+  1. **Connectivity:** a coupling map on `HardwareProfile`; the compiler rejects (or
+     penalizes) 2-qubit gates on uncoupled pairs.
+  2. **Crosstalk:** with the coupling map, twirled ZZ crosstalk as 2-qubit Pauli channels on
+     neighbouring pairs during gates and idles (works on every backend, including frame).
+     The hard part is sourcing per-platform numbers.
+  3. **Routing:** SWAP insertion via Qiskit (`to_qiskit` → `transpile(coupling_map=…)` →
+     back) rather than a home-grown router; SWAPs are then charged at native cost.
+  4. **Leakage and atom loss:** a per-shot "leaked/lost" flag array in the frame backend
+     (Stim-style approximation; exact leakage would need qutrits). Gates touching a
+     flagged qubit depolarize the partner, measurement returns a fixed/random or "dark"
+     value (optionally an erasure flag), with seepage back for leakage. The statevector
+     and density-matrix backends need the same flag logic to keep the cross-backend
+     tests valid. Makes the neutral-atom (QuEra) profile more realistic.
 * Interactive/web front-end: `CircuitLayout.to_dict()` is the intended hook.
 * OpenQASM 3 I/O: only OpenQASM 2 is supported natively (today QASM 3 works only via
   `to_qiskit` + `qiskit.qasm3`). QASM 3 maps NoisiQ circuits better (`delay`, `bit`
