@@ -13,6 +13,15 @@
 
 \input{generated/numbers.tex}
 
+% Float placement: let figures sit closer to the text that discusses them.
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\dblfloatpagefraction}{0.8}
+
 \newcommand{\ket}[1]{\lvert #1 \rangle}
 \newcommand{\bra}[1]{\langle #1 \rvert}
 \newcommand{\Tr}{\operatorname{Tr}}
@@ -259,6 +268,13 @@ where $r_P(g,q)$ is the rate of Pauli $P$ on qubit $q$ after $g$, $\mathcal{P}_{
 \end{itemize}
 The \emph{error budget} ranks instructions, readout, and per-qubit idle noise by rate or burden, with each entry's share of the total.
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/propagation.pdf}
+\caption{Exact propagation of a single injected Pauli error through a five-qubit GHZ preparation followed by its inverse (layers 0--4 compute, 5--9 uncompute; the dashed line is a barrier). Left column (a, c, e): an $X$ error on $q_2$ after the CNOT in layer~2. Right column (b, d, f): a $Z$ error at the same location. Gray shading marks completed layers, the yellow column the current layer, colored trails the qubits on which the error frame acts, and circular badges the frame at the current boundary. The $X$ error is copied forward to the CNOT targets (frame \code{IIXXX} after layer~4) and then funneled back onto $q_2$ by the uncomputation. The $Z$ error is copied backward onto controls and ends as \code{XZZII} after the final Hadamard converts $Z$ to $X$ on $q_0$.}
+\label{fig:propagation}
+\end{figure*}
+
 \subsection{Visualization}
 
 All circuit pictures are produced by one layout engine, which computes geometry without any plotting dependency and can export it as a dictionary for other front ends. The pictures use one matplotlib renderer (\code{draw\_circuit}), on which the heatmap and propagation views draw their overlays. Overlays draw on top of the rendered circuit, so any circuit that can be drawn can also be shown as a heatmap or a propagation view, including circuits with custom gates, mid-circuit measurements, resets, delays, and classical conditions.
@@ -281,11 +297,13 @@ Each example below is produced by a script in the repository that regenerates ev
 \subsection{Exact error propagation}
 \label{sec:propagation}
 
-\begin{figure*}[t]
+
+\begin{figure*}[tp]
 \centering
-\includegraphics[width=\textwidth]{figures/propagation.pdf}
-\caption{Exact propagation of a single injected Pauli error through a five-qubit GHZ preparation followed by its inverse (layers 0--4 compute, 5--9 uncompute; the dashed line is a barrier). Left column (a, c, e): an $X$ error on $q_2$ after the CNOT in layer~2. Right column (b, d, f): a $Z$ error at the same location. Gray shading marks completed layers, the yellow column the current layer, colored trails the qubits on which the error frame acts, and circular badges the frame at the current boundary. The $X$ error is copied forward to the CNOT targets (frame \code{IIXXX} after layer~4) and then funneled back onto $q_2$ by the uncomputation. The $Z$ error is copied backward onto controls and ends as \code{XZZII} after the final Hadamard converts $Z$ to $X$ on $q_0$.}
-\label{fig:propagation}
+\includegraphics[width=0.6\textwidth]{figures/repetition_heatmaps.pdf}\\[2pt]
+\includegraphics[width=\textwidth]{figures/repetition_shot_budget.pdf}
+\caption{Distance-3 bit-flip repetition code with one round of syndrome extraction onto ancillas $q_3$ and $q_4$, classically controlled $X$ corrections, and final data readout, under depolarizing noise ($p_1 = 1\%$, $p_2 = 3\%$), 1\% readout error, and a 0.4\% phase flip per idle interval ($5\times10^4$ shots, frame backend). (a) Fault rate per gate and qubit (from Monte Carlo estimates), with values in percent. (b) Error burden, Eq.~\eqref{eq:burden}: the expected number of corrupted outputs caused by faults at each location. The syndrome CNOTs have similar fault rates, but their burdens differ according to how their faults propagate and whether the correction removes them. (c) A sampled shot that ends in a logical error. A single $Y$ fault on $q_1$ after the CNOT in layer~1 (marker~1) spreads to ancilla $q_4$ only, producing a syndrome that triggers the $X$ correction on $q_2$ (outlined, marker~2), although no correction would fire in the ideal run. Red rings mark measurements whose recorded bit differs from the ideal run. (d) Error budget by burden: the largest contributions and their shares of the total.}
+\label{fig:repetition}
 \end{figure*}
 
 \figref{fig:propagation} shows the basic teaching view: the conjugation rules of the CNOT, which copies $X$ errors from control to target and $Z$ errors from target to control, applied layer by layer to a GHZ preparation followed by its inverse. Generated with two calls to \code{propagate}, the figure makes visible why an $X$ fault in the middle of a GHZ cascade spreads to all later qubits during preparation and contracts again during uncomputation, and why a $Z$ fault behaves in the opposite way. The same function accepts any Clifford circuit, including mid-circuit measurement and Pauli feed-forward, and reports the frame after every layer as a list of Pauli strings.
@@ -293,26 +311,14 @@ Each example below is produced by a script in the repository that regenerates ev
 \subsection{A repetition code with feed-forward}
 \label{sec:repetition}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.82\textwidth]{figures/repetition_heatmaps.pdf}
-\caption{Distance-3 bit-flip repetition code with one round of syndrome extraction onto ancillas $q_3$ and $q_4$, classically controlled $X$ corrections, and final data readout, under depolarizing noise ($p_1 = 1\%$, $p_2 = 3\%$), 1\% readout error, and a 0.4\% phase flip per idle interval ($5\times10^4$ shots, frame backend). (a) Fault rate per gate and qubit, with values in percent. (b) Error burden, Eq.~\eqref{eq:burden}: the expected number of corrupted outputs caused by faults at each location. The syndrome CNOTs have similar fault rates, but their burdens differ according to how their faults propagate and whether the correction removes them.}
-\label{fig:repetition}
-\end{figure*}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/repetition_shot_budget.pdf}
-\caption{(c) A sampled shot of the circuit in \figref{fig:repetition} that ends in a logical error. A single $Y$ fault on $q_1$ after the CNOT in layer~1 (marker~1) spreads to ancilla $q_4$ only, producing a syndrome that triggers the $X$ correction on $q_2$ (outlined, marker~2), although no correction would fire in the ideal run. Red rings mark measurements whose recorded bit differs from the ideal run. (d) Error budget by burden: the largest contributions and their shares of the total.}
-\label{fig:repetition2}
-\end{figure*}
 
 The bit-flip repetition code combines most features of the library: entangling gates, mid-circuit measurement, multi-bit classical conditions, and noise on gates, idle qubits, and readout. Because the circuit is Clifford and the noise is Pauli, \code{simulate} selects the frame backend. Under the noise in \figref{fig:repetition}, \repFaultFree{} of the shots are fault-free, while the output error rate, the fraction of shots in which some recorded bit differs from the ideal run, is \repOutputError{}. The two numbers differ because many faults are harmless or are corrected.
 
-The rate heatmap (\figref{fig:repetition}a) shows where faults happen. The burden heatmap (\figref{fig:repetition}b) shows which of them matter. The four syndrome CNOTs fail at almost the same rate, and each accounts for 14--15\% of the total fault rate. Their burdens are not equal, the CNOT from data qubit $q_1$ to ancilla $q_3$ alone accounts for 38\% of the total burden, against about 20\% for each of the others. A shot drawn from the trace explains why (\figref{fig:repetition2}c). A $Y$ fault on $q_1$ after that CNOT is not seen by $q_3$, but its $X$ component is copied to $q_4$ by the next CNOT. The resulting syndrome points to $q_2$, the feed-forward applies $X$ to the wrong qubit, and the shot ends with two data errors, a logical failure. The propagation view marks the misfired correction explicitly. Idle phase flips, by contrast, have nonzero fault rate but no burden, because $Z$ errors commute with every later $Z$-basis measurement in this circuit. The error budget (\figref{fig:repetition2}d) gives the same ranking as shares of the total burden.
+The rate heatmap (\figref{fig:repetition}a) shows where faults happen. The burden heatmap (\figref{fig:repetition}b) shows which of them matter. The four syndrome CNOTs fail at almost the same rate, and each accounts for 14--15\% of the total fault rate. Their burdens are not equal, the CNOT from data qubit $q_1$ to ancilla $q_3$ alone accounts for 38\% of the total burden, against about 20\% for each of the others. A shot drawn from the trace explains why (\figref{fig:repetition}c). A $Y$ fault on $q_1$ after that CNOT is not seen by $q_3$, but its $X$ component is copied to $q_4$ by the next CNOT. The resulting syndrome points to $q_2$, the feed-forward applies $X$ to the wrong qubit, and the shot ends with two data errors, a logical failure. The propagation view marks the misfired correction explicitly. Idle phase flips, by contrast, have nonzero fault rate but no burden, because $Z$ errors commute with every later $Z$-basis measurement in this circuit. The error budget (\figref{fig:repetition}d) gives the same ranking as shares of the total burden.
 
-\begin{table}[t]
-\caption{Logical error rate of the distance-3 repetition code when each data qubit suffers a bit flip (bit-flip code) or phase flip (phase-flip code, $X$-basis encoding) with probability $p$ before one round of syndrome extraction and feed-forward correction; all other operations are noiseless ($10^5$ shots, independent seeds for the two codes). The exact value is $3p^2 - 2p^3$.}
+\begin{table}[!htbp]
+\caption{Logical error rate of the distance-3 repetition code when each data qubit suffers a bit flip (bit-flip code) or phase flip (phase-flip code, $X$-basis encoding) with probability $p$ before one round of syndrome extraction and feed-forward correction. All other operations are noiseless ($10^5$ shots, independent seeds for the two codes). The exact value is $3p^2 - 2p^3$.}
 \label{tab:repetition}
 \begin{ruledtabular}
 \begin{tabular}{lccc}
@@ -330,10 +336,11 @@ $p$ & bit-flip code & phase-flip code & $3p^2-2p^3$ \\
 
 \tabref{tab:repetition} checks the feed-forward logic quantitatively. With faults restricted to the data qubits before syndrome extraction, the decoded logical error must equal the probability of two or more flips, $3p^2-2p^3$, for both the bit-flip code and the phase-flip code built by conjugating with Hadamards and reading out in the $X$ basis. All simulated values agree with it within two standard errors.
 
+\clearpage
 \subsection{Coherent versus stochastic errors}
 \label{sec:coherent}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{figures/coherent.pdf}
 \caption{Probability of measuring $\ket{1}$ after $N$ identity gates on $\ket{0}$, each followed by an $R_X(0.05)$ over-rotation, computed exactly with the density-matrix backend (markers). The coherent channel follows $\sin^2(N\theta/2)$; its Pauli twirl follows $\tfrac12[1-(1-2\sin^2(\theta/2))^N]$ (lines).}
@@ -345,7 +352,7 @@ $p$ & bit-flip code & phase-flip code & $3p^2-2p^3$ \\
 \subsection{Dynamical decoupling of quasi-static noise}
 \label{sec:dd}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{figures/dd.pdf}
 \caption{Ramsey experiment ($H$, idle for $\tau$, $H$, measure) under quasi-static detuning with $\sigma/2\pi = 30$\,kHz ($8000$ trajectories per point, statevector backend). Without decoupling, the error follows the Gaussian law $\tfrac12(1-e^{-\sigma^2\tau^2/2})$ (dashed). X2 and XY4 sequences inserted by \code{apply\_dd} refocus the static phase completely. When the same noise is replaced by its Markovian substitute (\code{twirled()}), the error follows $\tfrac12(1-e^{-\sigma\tau/\sqrt2})$ (dotted) and the X2 echo has no effect.}
@@ -357,14 +364,28 @@ $p$ & bit-flip code & phase-flip code & $3p^2-2p^3$ \\
 \subsection{Cross-platform GHZ fidelity}
 \label{sec:ghz}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{figures/ghz_hardware.pdf}
 \caption{Simulated GHZ-state fidelity versus size for a linear CNOT cascade under four hardware profiles (Pauli-twirled noise, frame backend, $2\times10^4$ shots per point; standard errors are smaller than the line width). Stars mark the largest GHZ state that each device prepared above the genuine-multipartite-entanglement threshold $F=1/2$ (dashed) in the cross-platform benchmark of Ref.~\cite{hernandez2026ghz}.}
 \label{fig:ghz}
 \end{figure}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/qft.pdf}
+\caption{Four-qubit QFT applied to $\ket{0101}$ under the exact (untwirled) IBM Heron~r3 profile with a statevector backend. (a) Fault rate per gate and qubit, each controlled-phase gate is charged two native CZ gates and each SWAP three. (b) Per-qubit deviation from the ideal state after each layer for the recorded trajectory with the largest final deviation.}
+\label{fig:qft}
+\end{figure*}
+
 GHZ-state fidelity is a common cross-platform benchmark~\cite{greenberger1989,flammia2011direct}, and a recent study measured it on nine cloud-accessible processors from five vendors~\cite{hernandez2026ghz}. For a GHZ state, the fidelity can be read directly from the Pauli frames of the frame backend. A Pauli error $E = X^{\mathbf{x}}Z^{\mathbf{z}}$ (up to phase) leaves $\ket{\mathrm{GHZ}_N}$ invariant if $\mathbf{x}$ is all zeros or all ones and $\mathbf{z}$ has even weight, and maps it to an orthogonal state otherwise, so $F$ equals the fraction of shots whose final frame satisfies this condition. This makes GHZ fidelities of hundreds of qubits cheap to estimate.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/hardware_bars.pdf}
+\caption{Fidelity to the ideal state of a four-qubit QFT (input $\ket{0101}$) and a three-qubit Grover search for $\ket{101}$ under every built-in hardware profile with exact noise ($2000$ trajectories each, statevector backend). Profiles are sorted by the QFT result.}
+\label{fig:hardware}
+\end{figure*}
 
 The estimator is only as good as the twirling approximation, so we first compared it with exact simulations on the IBM Heron~r3 profile. For $N = 3, 5, 7, 9$, the exact density-matrix fidelities with untwirled noise are \valThreeDm, \valFiveDm, \valSevenDm, and \valNineDm, while the twirled frame estimates are \valThreeFr, \valFiveFr, \valSevenFr, and \valNineFr{} (standard errors $\leq$\,\valNineFrErr). The two agree to within $3\times10^{-4}$ at these error rates, so for this circuit, the twirling approximation is not a significant source of error.
 
@@ -375,20 +396,6 @@ Several mechanisms that the hardware noise profiles omit account for this gap. T
 \subsection{Non-Clifford circuits on hardware profiles}
 \label{sec:nonclifford}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.88\textwidth]{figures/qft.pdf}
-\caption{Four-qubit QFT applied to $\ket{0101}$ under the exact (untwirled) IBM Heron~r3 profile, statevector backend. (a) Fault rate per gate and qubit; each controlled-phase gate is charged two native CZ gates and each SWAP three. (b) Per-qubit deviation from the ideal state after each layer for the recorded trajectory with the largest final deviation.}
-\label{fig:qft}
-\end{figure*}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.92\textwidth]{figures/hardware_bars.pdf}
-\caption{Fidelity to the ideal state of a four-qubit QFT (input $\ket{0101}$) and a three-qubit Grover search for $\ket{101}$ under every built-in hardware profile with exact noise ($2000$ trajectories each, statevector backend). Profiles are sorted by the QFT result.}
-\label{fig:hardware}
-\end{figure*}
-
 Circuits with non-Clifford gates run on the statevector backend, which \code{simulate} selects automatically and with an explanation. \figref{fig:qft}(a) shows the fault-rate heatmap of a four-qubit QFT under the untwirled IBM Heron~r3 profile, whose final-state fidelity is $\qftFid \pm \qftFidErr$. The two final SWAPs carry the largest gate errors because each is charged three native gates. For non-Clifford circuits, a Pauli error does not remain a Pauli error, so the propagation view in \figref{fig:qft}(b) shows the per-qubit deviation from the ideal state for one trajectory.
 
 \figref{fig:hardware} runs two such circuits on all eleven profiles. The ranking follows the two-qubit error rates and coherence times in \tabref{tab:profiles}. Native gate costs matter for these comparisons because Grover's oracle and diffuser each contain a doubly controlled $Z$, which the profiles charge as six native two-qubit gates. Charging it as a single two-qubit gate instead (\code{native\_gate\_costs=False}) raises the simulated Grover fidelity on IBM Heron~r3 from \groverOn{} to \groverOff, an overestimate of the circuit's quality that a naive per-gate model would make silently.
@@ -396,7 +403,7 @@ Circuits with non-Clifford gates run on the statevector backend, which \code{sim
 \subsection{Performance}
 \label{sec:performance}
 
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{figures/scaling.pdf}
 \caption{Wall-clock time on a desktop computer with an \cpuName{} processor, single Python process. Left: frame backend, GHZ cascade with depolarizing and readout noise, $10^4$ shots. Right: statevector backend, $n$-qubit QFT under the exact IBM Heron~r3 profile, time per trajectory.}
