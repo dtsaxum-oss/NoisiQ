@@ -6,7 +6,15 @@ __pycache__/
 build/
 dist/
 *.whl
-paper/
+
+# Paper: track the arXiv sources only (the old course report stays local)
+paper/FinalReport.*
+paper/images/
+paper/main.pdf
+paper/arxiv/
+paper/*.tar.gz
+paper/arxiv-check.pdf
+paper/*Notes.bib
 
 # Environments
 .venv/

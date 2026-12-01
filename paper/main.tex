@@ -1,0 +1,479 @@
+\documentclass[aps,pra,twocolumn,superscriptaddress,nofootinbib,longbibliography,floatfix]{revtex4-2}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\input{generated/numbers.tex}
+
+\newcommand{\ket}[1]{\lvert #1 \rangle}
+\newcommand{\bra}[1]{\langle #1 \rvert}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\figref}[1]{Fig.~\ref{#1}}
+\newcommand{\secref}[1]{Sec.~\ref{#1}}
+\newcommand{\tabref}[1]{Table~\ref{#1}}
+
+\definecolor{nqKeyword}{HTML}{0C447C}
+\definecolor{nqString}{HTML}{1B7F4B}
+\definecolor{nqComment}{HTML}{6A6A6A}
+\lstdefinestyle{py}{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{nqKeyword}\bfseries,
+  stringstyle=\color{nqString},
+  commentstyle=\color{nqComment}\itshape,
+  showstringspaces=false,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{nqComment!50},
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  upquote=true,
+  columns=fullflexible,
+  keepspaces=true,
+}
+
+\begin{document}
+
+\title{NoisiQ: an open-source library for noise-aware simulation and visualization of quantum circuits}
+
+\author{David Saxum}
+\affiliation{Master of Quantum Science and Technology Program, University of California, Los Angeles, California 90095, USA}
+\author{Teddy Jones}
+\affiliation{Master of Quantum Science and Technology Program, University of California, Los Angeles, California 90095, USA}
+\author{Giovanni Castorina}
+\affiliation{Master of Quantum Science and Technology Program, University of California, Los Angeles, California 90095, USA}
+
+\date{\today}
+
+\begin{abstract}
+We present NoisiQ, an open-source Python library for simulating quantum circuits under realistic noise and for showing where in a circuit errors occur and how they spread. A circuit and a rule-based noise model are compiled into a single intermediate program that four interchangeable backends execute: a vectorized Pauli-frame simulator for Clifford circuits with Pauli noise that runs circuits of a thousand qubits in seconds, a shot-batched statevector trajectory simulator for arbitrary gates and channels, an exact density-matrix simulator, and an optional Qiskit Aer bridge. Every backend returns the same result object, which records how often each gate and idle interval suffered a fault. From these statistics NoisiQ draws error heatmaps, ranked error budgets, and layer-by-layer animations of the Pauli error frame or of the per-qubit deviation from the ideal state. The noise library covers Pauli, amplitude- and phase-damping, thermal-relaxation, coherent-rotation, general Kraus, readout, and quasi-static detuning channels, each with an exact Pauli twirl. Eleven hardware profiles, built from published and independent benchmark data for superconducting, trapped-ion, and neutral-atom processors, convert datasheet figures into noise models while avoiding double counting of decoherence and charging each gate by its native two-qubit cost. We describe the design, the noise and hardware models, and the diagnostics, and illustrate them with exact error propagation, a repetition code with feed-forward, coherent-error accumulation, dynamical decoupling of quasi-static noise, and a cross-platform GHZ comparison with recent hardware data. NoisiQ is distributed on PyPI under the MIT license.
+\end{abstract}
+
+\maketitle
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Present-day quantum processors are limited by noise~\cite{preskill2018}. Energy relaxation and dephasing (characterized by $T_1$ and $T_2$), imperfect gate calibration, crosstalk, leakage, and state-preparation-and-measurement (SPAM) errors all reduce the quality of a computation, and their relative importance depends on both the hardware platform and the structure of the circuit~\cite{krantz2019,bruzewicz2019}. Understanding a noisy result therefore requires two kinds of information: a quantitative model of the device and a picture of how that model interacts with a particular circuit. Which gate contributes most to the final error? Does a fault on one qubit stay local or spread through the entangling gates that follow it? Would a different device, or a dynamical-decoupling sequence, change the outcome?
+
+High-performance simulators answer the first question well. Qiskit Aer~\cite{qiskit2024}, Cirq~\cite{cirq}, and QuTiP~\cite{johansson2013qutip} simulate noisy circuits or open-system dynamics with general channels, and Stim~\cite{gidney2021stim} samples Clifford circuits with Pauli noise at the scale of quantum error correction. These tools are optimized for throughput and return outcome distributions, expectation values, or detection events. Attributing an error to the gate or idle interval that caused it, or following a fault as it propagates, is left to the user. Interactive tools such as Quirk~\cite{quirk} and Crumble~\cite{crumble} make small circuits and stabilizer propagation visible, but they are not designed to sample realistic, device-calibrated noise.
+
+NoisiQ is designed to fill this gap. It is a Python library whose central object is a fault-attributed simulation result: for every shot it records where noise acted, and for Clifford circuits it records the full Pauli error frame after every layer. On top of that record it provides heatmaps that color each gate by its simulated fault rate or by the number of output bits its faults corrupt, ranked error budgets, and step-by-step propagation views. Its noise models range from single Pauli channels to device profiles derived from published benchmarks. The library was developed first as a teaching tool for students learning how noise affects quantum algorithms and error correction, and second as a lightweight research aid for exploring noise models and suppression strategies before running on hardware.
+
+This paper describes NoisiQ version~\nqVersion. Our contributions are:
+\begin{itemize}
+\item a single compilation step that turns a circuit and a rule-based noise model into a program shared by four backends, so that scheduling, idle noise, and fault attribution are defined once (\secref{sec:architecture});
+\item a noise library in which every channel has an exact Pauli twirl, including a time-split-independent Markovian substitute for quasi-static detuning (\secref{sec:noise});
+\item a procedure that converts datasheet figures into hardware noise models without double counting decoherence and with native two-qubit gate costs computed from each gate's matrix, together with eleven audited profiles (\secref{sec:hardware});
+\item fault-attributed diagnostics, including an exact error-burden metric computed in a single vectorized propagation pass (\secref{sec:diagnostics}); and
+\item worked examples that validate the models against closed-form results and compare simulated GHZ-state fidelities with recent cross-platform hardware data (\secref{sec:examples}).
+\end{itemize}
+
+% =====================================================================
+\section{Architecture}
+\label{sec:architecture}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!55, rounded corners=2pt, align=center, inner sep=3pt, minimum height=0.75cm, fill=#1},
+  box/.default=white,
+  be/.style={draw=black!55, rounded corners=2pt, align=center, inner sep=1.5pt, minimum height=0.55cm, text width=1.86cm, fill=green!8, font=\fontsize{6.6}{7.5}\selectfont},
+  arr/.style={-{Stealth[length=4pt]}, black!65, semithick},
+]
+\node[box=blue!8, text width=3.3cm] (circ) at (-1.9,0) {\code{Circuit}\\[-1pt]{\scriptsize builder, algorithms,\\[-2pt] QASM, Qiskit}};
+\node[box=orange!10, text width=3.3cm] (noise) at (1.9,0) {\code{NoiseModel}\\[-1pt]{\scriptsize rules, channels,\\[-2pt] hardware profiles}};
+\node[box=gray!10, text width=7.1cm] (prog) at (0,-1.3) {\code{compile\_program}\\[-1pt]{\scriptsize gate, fault, measure, reset, detuning, layer-end steps}};
+\node[be] (frame) at (-2.97,-2.5) {\texttt{frame}};
+\node[be] (sv) at (-0.99,-2.5) {\texttt{statevector}};
+\node[be] (dm) at (0.99,-2.5) {\texttt{density\_matrix}};
+\node[be] (aer) at (2.97,-2.5) {\texttt{aer}};
+\node[box=violet!8, text width=7.1cm] (res) at (0,-3.7) {\code{Result}\\[-1pt]{\scriptsize counts, fault statistics, fidelity, states, trace}};
+\node[box=red!7, text width=3.3cm] (viz) at (-1.9,-4.95) {{\scriptsize heatmaps, budgets,\\[-2pt] propagation views}};
+\node[box=red!7, text width=3.3cm] (met) at (1.9,-4.95) {{\scriptsize metrics,\\[-2pt] comparisons}};
+\draw[arr] (circ.south) -- (circ.south |- prog.north);
+\draw[arr] (noise.south) -- (noise.south |- prog.north);
+\foreach \b in {frame,sv,dm,aer} {
+  \draw[arr] (\b.north |- prog.south) -- (\b.north);
+  \draw[arr] (\b.south) -- (\b.south |- res.north);
+}
+\draw[arr] (viz.north |- res.south) -- (viz.north);
+\draw[arr] (met.north |- res.south) -- (met.north);
+\end{tikzpicture}
+\caption{Data flow in NoisiQ. A circuit and a noise model are compiled once into a flat program of gate, fault, measurement, reset, detuning, and layer-boundary steps. Each backend executes that program and returns the same \code{Result}. Visualization and metrics read only the result, never backend internals.}
+\label{fig:architecture}
+\end{figure}
+
+\figref{fig:architecture} summarizes the data flow. The design follows five rules, each of which removes a class of inconsistencies that a noise simulator can otherwise develop as it grows.
+
+\paragraph{Gates are defined by their matrices.}
+A \code{Gate} is a unitary matrix with a display label and numerical parameters. Whether a gate is Clifford, and how it maps Pauli operators, is derived from the matrix with Stim's tableau conversion~\cite{gidney2021stim}; because that conversion accepts some non-Clifford input, NoisiQ verifies the result by reconstructing the unitary and comparing up to a global phase. Simulators never branch on gate names, so user-defined unitaries are first-class: a custom Clifford gate runs on the stabilizer backend and propagates errors exactly like a built-in one. The library includes Pauli and Clifford gates, $T$, rotations, the general single-qubit gate $U(\theta,\phi,\lambda)$, controlled and doubly controlled gates, iSWAP, multi-controlled $X$ and $Z$, and arbitrary unitaries. Matrices are big-endian in the gate's qubit order.
+
+\paragraph{Circuits are layered.}
+Instructions are scheduled as soon as possible into layers in which no qubit is used twice, unless the user places an instruction explicitly. Besides gates, a circuit can contain measurements in the $X$, $Y$, or $Z$ basis (optionally with reset), resets, timed delays, barriers, and classically controlled instructions with multi-bit conditions. Circuits can be inverted, composed, and repeated, and they can be imported from and exported to OpenQASM~2~\cite{cross2017openqasm} and Qiskit. A module of textbook algorithms provides parameterized Bell and GHZ~\cite{greenberger1989} preparations, Deutsch--Jozsa~\cite{deutsch1992}, Bernstein--Vazirani~\cite{bernstein1997}, the quantum Fourier transform (QFT)~\cite{coppersmith2002}, Grover search~\cite{grover1996}, phase estimation~\cite{kitaev1995}, teleportation~\cite{bennett1993}, and repetition codes with syndrome measurement and feed-forward correction.
+
+\paragraph{Noise is a set of rules.}
+A \code{NoiseModel} stores rules such as ``depolarizing noise after every two-qubit gate,'' ``a coherent $Z$ over-rotation on qubit~3,'' ``thermal relaxation during gates and idle periods,'' or ``an explicit $X$ error after instruction~5.'' Rules can select instructions by name, qubit, arity, or an arbitrary predicate, and a channel can be a function of the instruction and its duration. Rules are resolved against a circuit only at compile time. Earlier versions of the library attached noise to instruction indices, which silently moved noise to the wrong gate whenever a circuit was edited; resolving rules at compile time removes that failure mode.
+
+\paragraph{One compiler, many backends.}
+\code{compile\_program} combines the circuit, the rules, and a table of gate durations into a flat list of steps. A layer lasts as long as its slowest instruction, and a qubit that finishes early idles for the rest of the layer. Each fault step carries a channel, the qubits it acts on, and an attribution: either the instruction it follows or an idle interval $(\text{layer}, \text{qubit})$. By default, idle noise acts on a qubit only between its first and last instructions, since a qubit that has not yet been used sits in $\ket{0}$, where physical $T_1$ and $T_2$ have no effect but a twirled $T_1$ channel would introduce spurious flips. All scheduling, timing, and attribution logic lives in this one function, so every backend sees identical noise.
+
+\paragraph{One result type.}
+All backends return a \code{Result} containing counts and, where the backend can provide them, per-instruction and per-idle fault tallies separated into $X$, $Y$, $Z$, and non-Pauli components, the number of shots in which each instruction suffered at least one fault, the per-shot measurement errors and final Pauli frames, the fidelity to the ideal state, reduced single-qubit states, the density matrix, and a propagation trace. Fields that a backend cannot provide are empty, and their accessors raise an error that names a backend that can. Results can be saved to and loaded from disk.
+
+% =====================================================================
+\section{Noise models}
+\label{sec:noise}
+
+\begin{table*}[t]
+\caption{Noise channels in NoisiQ. Every channel has a Kraus representation and an exact Pauli twirl with the same process fidelity; the twirl is what the stabilizer backend simulates. $\gamma = 1-e^{-t/T_1}$; the phase-damping parameter is $\lambda = 1 - e^{-2t/T_\phi}$ with $1/T_\phi = 1/T_2 - 1/(2T_1)$.}
+\label{tab:channels}
+\footnotesize
+\begin{ruledtabular}
+\begin{tabular}{lll}
+Channel & Action & Pauli twirl \\
+\colrule
+Pauli ($n$ qubits) & $\rho \mapsto (1-\sum_P p_P)\rho + \sum_{P\neq I} p_P P\rho P$ & itself \\
+Depolarizing ($n$ qubits) & $\rho \mapsto (1-p)\rho + \frac{p}{4^n-1}\sum_{P\neq I} P\rho P$ & itself \\
+Amplitude damping & $K_0 = \mathrm{diag}(1,\sqrt{1-\gamma})$, $K_1 = \sqrt{\gamma}\,\ket{0}\!\bra{1}$ & $p_X = p_Y = \frac{\gamma}{4}$, $p_Z = \frac{1-\sqrt{1-\gamma}}{2} - \frac{\gamma}{4}$ \\
+Phase damping & $K_0 = \mathrm{diag}(1,\sqrt{1-\lambda})$, $K_1 = \mathrm{diag}(0,\sqrt{\lambda})$ & $p_Z = \frac{1}{2}(1-\sqrt{1-\lambda})$ \\
+Thermal relaxation & $\rho_{11}\to\rho_{11}e^{-t/T_1}$, $\rho_{01}\to\rho_{01}e^{-t/T_2}$ (damping, then dephasing) & composition of the two above \\
+Coherent rotation & $U = \exp(-i\theta P/2)$ about a Pauli string $P$ & $p_P = \sin^2(\theta/2)$ \\
+General Kraus & $\rho\mapsto\sum_k K_k\rho K_k^\dagger$ & $p_P = \sum_k \lvert\Tr(P K_k)\rvert^2/d^2$ \\
+Readout & recorded bit flipped, $P(1|0)=p_{01}$, $P(0|1)=p_{10}$ & classical \\
+Quasi-static detuning & $\delta\sim\mathcal{N}(0,\sigma^2)$ per shot; idling for $\tau$ applies $R_Z(\delta\tau)$ & dephasing with $T_\phi=\sqrt{2}/\sigma$ \\
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
+
+\tabref{tab:channels} lists the channels. Each is a completely positive, trace-preserving map with an explicit Kraus form~\cite{nielsenchuang2010}, and each can produce its Pauli twirl, the Pauli channel obtained by averaging the channel over conjugation by the Pauli group~\cite{emerson2007,wallman2016}. The twirl has the same process fidelity as the original channel and can be simulated with stabilizer methods; for a general Kraus channel its probabilities are $p_P = \sum_k\lvert\Tr(PK_k)\rvert^2/d^2$. Calling \code{twirled()} on a noise model replaces every channel by its twirl, which lets the fast backend run models defined in terms of $T_1$, $T_2$, or coherent errors. The twirl is exact on average under randomized compiling~\cite{wallman2016,hashim2021} and is the standard approximation for $T_1$/$T_2$ noise in error-correction studies~\cite{ghosh2012surface,geller2013}, but it discards information that matters in some circuits. Three cases are important enough that the library documents and tests them explicitly.
+
+\paragraph{State dependence of $T_1$.}
+Amplitude damping is not unital: it drives every state toward $\ket{0}$. Its twirl flips $\ket{1}$ with probability $\gamma/2$ instead of $\gamma$ and flips $\ket{0}$ with probability $\gamma/2$ instead of zero. For this reason, idle noise is not applied before a qubit's first instruction.
+
+\paragraph{Coherent accumulation.}
+$N$ repetitions of an over-rotation by $\theta$ about the same axis compose to a rotation by $N\theta$, so the error probability grows as $\sin^2(N\theta/2)\approx N^2\theta^2/4$, while the twirled channel gives $\tfrac12[1-(1-2\sin^2(\theta/2))^N]\approx N\theta^2/4$ for small angles~\cite{greenbaum2018}. Section~\ref{sec:coherent} shows the difference.
+
+\paragraph{Quasi-static noise.}
+Low-frequency fluctuations of a qubit's frequency, for example from $1/f$ flux or charge noise~\cite{paladino2014}, are modeled as a detuning $\delta$ drawn once per shot from a normal distribution with standard deviation $\sigma$. During an interval $\tau$ the qubit picks up $R_Z(\delta\tau)$, and the shot-averaged coherence decays as $\mathbb{E}[e^{i\delta\tau}]=e^{-\sigma^2\tau^2/2}$. Because $\delta$ is constant within a shot, a spin echo cancels the phase exactly~\cite{hahn1950}, which is the mechanism exploited by dynamical decoupling~\cite{viola1999}. A Pauli model cannot represent correlations in time. An earlier version of NoisiQ twirled each interval separately with a per-interval Gaussian phase, which made the total dephasing depend on how the circuit's time was divided into layers: splitting the same idle period into ten layers reduced the dephasing tenfold. NoisiQ now substitutes Markovian dephasing with $T_\phi=\sqrt{2}/\sigma$, i.e.\ a phase-flip probability $p = \tfrac12(1-e^{-\sigma\tau/\sqrt{2}})$ per interval. These probabilities compose correctly over consecutive intervals, so the result is independent of how time is split, and the substitute matches the exact coherence at its $1/e$ time $\tau = \sqrt{2}/\sigma$. It decays exponentially rather than as a Gaussian, and echoes do not refocus it.
+
+\paragraph{Readout and reset.}
+Readout error flips the recorded bit, including the copy used for feed-forward, and leaves the post-measurement state unchanged. Several readout rules on one qubit are combined by multiplying their confusion matrices, which is correct also for asymmetric errors ($p_{01}\neq p_{10}$). Reset errors are faults applied after a reset.
+
+\paragraph{Mathematical reference.}
+The formula behind every channel, metric, and hardware conversion is stored once in the code and is available interactively through \code{nq.explain(name)}. The same source generates the library's mathematical documentation, and a test fails if the generated document is out of date.
+
+% =====================================================================
+\section{Hardware profiles}
+\label{sec:hardware}
+
+\begin{table*}[t]
+\caption{Built-in hardware profiles in NoisiQ~\nqVersion{} (generated from the library's registry). $T_1$ and $T_2$ are median or mean coherence times; $\epsilon_1$, $\epsilon_2$, and $\epsilon_{\mathrm{ro}}$ are average single-qubit gate, two-qubit gate, and readout errors; $t_1$, $t_2$, and $t_m$ are single-qubit gate, two-qubit gate, and measurement durations. A dagger ($\dagger$) marks values that no cited source reports directly and that are informed estimates; each profile's notes in the code explain the reasoning. Independent measurements are preferred over vendor figures where both exist.}
+\label{tab:profiles}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{ruledtabular}
+\begin{tabular}{lccccccccl}
+Device & $T_1$ & $T_2$ & $\epsilon_1$ & $\epsilon_2$ & $\epsilon_{\mathrm{ro}}$ & $t_1$ & $t_2$ & $t_m$ & Sources \\
+\colrule
+\input{generated/profiles.tex}
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
+
+A \code{HardwareProfile} stores a device's published figures: $T_1$, $T_2$, average single- and two-qubit gate infidelities $r_1$ and $r_2$ (typically from randomized benchmarking~\cite{magesan2011scalable}), readout error, and gate and measurement durations. It also records its sources, published GHZ-state results, and the list of fields that are estimates. \tabref{tab:profiles} lists the eleven built-in profiles: IBM Heron~r3 and Eagle~r3, Google Willow, IQM Emerald, Rigetti Cepheus, IonQ Forte and Aria, Quantinuum H2 and Helios, AQT IBEX, and a reconfigurable $^{87}$Rb neutral-atom array. The values were audited in November 2026. Where an independent cross-platform benchmark exists~\cite{hernandez2026ghz}, its median calibration values are used in preference to vendor specifications; for IonQ Forte, for example, the profile uses the independently reported median two-qubit direct-randomized-benchmarking error of $7\times10^{-3}$~\cite{romero2025protein} rather than the vendor's lower figure. Fields that no source reports, such as measurement durations on several platforms or $T_1$ for hyperfine ion qubits, are flagged as estimates and shown as such by \code{describe()}.
+
+\code{noise\_model()} converts a profile into a noise model in five steps.
+\begin{enumerate}
+\item Every gate of duration $t_g$ and every idle interval receives a thermal-relaxation channel with the profile's $T_1$ and $T_2$.
+\item A benchmarked infidelity already includes the decoherence that occurs during the gate, so adding both would count it twice. For a native $k$-qubit gate ($d=2^k$) NoisiQ computes the thermal contribution $r_{\mathrm{th}} = (1-F_{\mathrm{pro,th}})\,d/(d+1)$, where $F_{\mathrm{pro,th}}$ is the process fidelity of $k$ independent thermal-relaxation channels of duration $t_g$~\cite{nielsen2002}, and adds a depolarizing channel with process error $p = \max(0, r - r_{\mathrm{th}})(d+1)/d$.
+\item Optionally, a fraction $f$ of $p$ is applied as a coherent $Z^{\otimes k}$ rotation with $\sin^2(\theta/2) = fp$ instead of depolarizing noise, for single-qubit gates and for two-qubit gates equivalent to one CNOT. All built-in profiles use $f=0$.
+\item Gates are charged by their native cost. NoisiQ computes the minimum number $n$ of CNOT-class gates needed to implement each gate directly from its matrix, using the invariant of Shende, Markov, and Bullock~\cite{shende2004minimal} for two-qubit gates (one for CNOT and CZ, two for iSWAP and controlled-phase gates, three for SWAP) and known optimal counts for three-qubit gates such as the Toffoli (six) and Fredkin (seven)~\cite{shende2009cnot}. A gate with $n\geq1$ receives a joint depolarizing channel with error $1-(1-p_2)^n$ and duration $n\,t_2 + (n-1)\,t_1$, still attributed to the gate as written so that heatmaps show the user's circuit.
+\item Single-qubit diagonal gates ($Z$, $S$, $T$, $R_Z$, and phase gates) are treated as virtual frame updates~\cite{mckay2017efficient} that take no time and add no error. Readout error becomes a symmetric classical flip.
+\end{enumerate}
+The \code{representation} argument returns the model either with its exact channels or twirled. A test simulates one native single- and two-qubit gate under every registered profile and checks that the resulting average infidelity reproduces the profile's datasheet value.
+
+The profiles have known limitations, which are recorded in the code. Trapped-ion and neutral-atom processors have effectively unlimited $T_1$, and their idle error is dominated by ion or atom transport rather than by the gate-time idling that NoisiQ models; idle error on deep circuits is therefore underestimated for these platforms. Connectivity, routing, crosstalk, leakage, and atom loss are not modeled. The profiles are therefore best used as calibrated starting points, which a user can adjust to a specific device and date with \code{with\_overrides()}.
+
+% =====================================================================
+\section{Simulation backends}
+\label{sec:backends}
+
+\begin{table}[t]
+\caption{Simulation backends. All support mid-circuit measurement in any Pauli basis, reset, readout error, and feed-forward; the frame backend requires classically controlled gates to be Paulis, and the Aer bridge supports single-bit conditions. Qubit limits are the defaults.}
+\label{tab:backends}
+\footnotesize
+\begin{ruledtabular}
+\begin{tabular}{llll}
+Backend & Gates & Noise & Qubits \\
+\colrule
+\code{frame} & Clifford & Pauli or twirled & $\gtrsim 1000$ \\
+\code{statevector} & any & any, incl.\ detuning & $\leq 26$ \\
+\code{density\_matrix} & any & any Markovian & $\leq 10$ \\
+\code{aer} & any & any Markovian & $\lesssim 25$ \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+\tabref{tab:backends} summarizes the four backends. With \code{backend="auto"}, \code{simulate} selects the frame backend whenever every gate is Clifford, every conditioned gate is a Pauli, and every channel is Pauli; otherwise it selects the statevector backend and reports the reason (for example, the names of the non-Clifford gates).
+
+\paragraph{Pauli frames.}
+The frame backend follows the approach of Stim~\cite{gidney2021stim}. Clifford circuits can be simulated efficiently in the stabilizer formalism~\cite{gottesman1998heisenberg,aaronson2004improved}. A single noiseless reference shot is run with Stim's tableau simulator. Every other shot is described relative to it by Pauli frames~\cite{knill2005quantum}, stored as bit arrays of shape $(n_\text{qubits}, n_\text{shots})$ and updated for all shots at once by multiplying with the gate's binary symplectic matrix, which is obtained from its tableau. Two frames are kept per shot. The error frame $E$ is the Pauli operator that relates the noisy shot to an ideal shot with the same measurement randomness; the randomization frame $R$ injects random $Z$ (or $X$, $Y$) components after preparations and measurements so that measurements with random outcomes are sampled correctly. A measured bit equals the reference bit XOR the corresponding component of $E \oplus R$, and the bit is wrong exactly when $E$ anticommutes with the measured Pauli. Pauli feed-forward is handled by toggling the frame in shots whose condition differs from the reference. Separating $E$ from $R$ is what makes error attribution exact: $E$ contains only what noise did, and it is this operator that the propagation views draw. The cost is $O(n_\text{gates}\,n_\text{shots})$ bit operations.
+
+\paragraph{Trajectories.}
+The statevector backend evolves a batch of shots together as an array of shape $(n_\text{batch}, 2^n)$, with the batch size chosen to bound memory. Kraus channels are sampled per shot with probabilities $\lVert K_k\ket{\psi}\rVert^2$~\cite{dalibard1992wave,plenio1998quantum}; for one-qubit channels the probabilities are computed from the $2\times2$ reduced state, and only the selected operator is applied. An ideal copy of each shot is evolved alongside, conditioned on the same measurement outcomes, from which the backend reports the fidelity $F = \overline{\lvert\langle\psi_\text{ideal}\vert\psi\rangle\rvert^2}$ and, after every layer, the per-qubit deviation $1-F(\rho_q,\rho_q^\text{ideal})$ that replaces the Pauli frame in the propagation view of non-Clifford circuits. For coherent errors, which do not fire discretely, the fault tally receives the deviation probability $1-\lvert\bra{\psi}U\ket{\psi}\rvert^2$ of each shot.
+
+\paragraph{Exact reference.}
+The density-matrix backend keeps one density matrix per classical record and branches exactly on measurements and readout errors, so it returns exact outcome probabilities without sampling. The optional Aer backend translates the program into a Qiskit circuit and noise model~\cite{qiskit2024}. Both serve mainly to validate the sampling backends.
+
+% =====================================================================
+\section{Diagnostics and visualization}
+\label{sec:diagnostics}
+
+\subsection{Fault-attributed metrics}
+
+NoisiQ distinguishes a \emph{fault}, a sampled non-identity event at a fault location, from an \emph{error}, its effect on the output. The following quantities are available from a result.
+\begin{itemize}
+\item The \emph{fault rate} of instruction $g$ on qubit $q$ is the fraction of shots in which a fault was sampled there, with binomial standard error. The \emph{instruction rate} counts a correlated multi-qubit fault once, so a CNOT with two-qubit depolarizing probability $p$ has rate $p$.
+\item The \emph{error burden} of instruction $g$ weights each fault by its consequences,
+\begin{equation}
+b(g) = \sum_q\sum_{P\in\{X,Y,Z\}} r_P(g,q)\, w\big(\mathcal{P}_{g\to\text{end}}(P_q)\big),
+\label{eq:burden}
+\end{equation}
+where $r_P(g,q)$ is the rate of Pauli $P$ on qubit $q$ after $g$, $\mathcal{P}_{g\to\text{end}}$ propagates it through the remainder of the circuit, and $w(E)$ is the number of measured bits that $E$ flips plus its weight on qubits that are not measured afterwards. Propagation through Clifford gates, measurements, resets, and feed-forward is exact. NoisiQ computes $w$ for every single-qubit Pauli at every location in one pass of the frame engine, using one frame column per (location, Pauli) pair.
+\item The \emph{fault-free fraction} is the fraction of shots with no fault anywhere, a lower bound on the success probability.
+\item The \emph{output error rate} (frame backend) is the fraction of shots in which any measured bit differs from the ideal run with the same measurement randomness. Unlike the fault-free fraction it ignores faults that are harmless, for example a $Z$ error immediately before a $Z$-basis measurement.
+\item State-level metrics include the fidelity to the ideal state, purity and single-qubit purities, the GHZ fidelity $F=\tfrac12(\rho_{0\ldots0,0\ldots0}+\rho_{1\ldots1,1\ldots1})+\mathrm{Re}\,\rho_{0\ldots0,1\ldots1}$, and the Hellinger fidelity and total variation distance between outcome distributions.
+\end{itemize}
+The \emph{error budget} ranks instructions, readout, and per-qubit idle noise by rate or burden, with each entry's share of the total.
+
+\subsection{Visualization}
+
+All circuit pictures are produced by one layout engine, which computes geometry without any plotting dependency and can export it as a dictionary for other front ends, and one renderer. Overlays draw on top of the rendered circuit, so any circuit that can be drawn can also be shown as a heatmap or a propagation view, including circuits with custom gates, mid-circuit measurements, resets, delays, and classical conditions.
+
+\paragraph{Heatmaps} (\figref{fig:repetition}a,b and \figref{fig:qft}a) surround each gate with a glow whose color and size encode its simulated fault rate or error burden on each qubit, and shade idle intervals on the wires by their idle fault rate. Because the values come from the simulation, changing the noise model changes the picture. A logarithmic scale keeps small sources visible, and a fixed color range allows several heatmaps to be compared.
+
+\paragraph{Propagation views} (\figref{fig:propagation}, \figref{fig:repetition}c, and \figref{fig:qft}b) show the state of one shot after a chosen number of layers. For Clifford circuits, colored trails mark where the error frame acted in each completed layer, badges at the current layer boundary show the frame's Pauli on each qubit, numbered markers show where faults were sampled, red rings mark measurements whose recorded bit was flipped, and outlined boxes mark classically controlled corrections whose firing differed from the ideal run (a correction that fired wrongly or failed to fire). For non-Clifford circuits the trails show the per-qubit deviation from the ideal state instead. Propagation traces come either from \code{propagate}, which injects a chosen Pauli at a chosen location and follows it exactly without noise, or from the first sampled shots of a noisy simulation. Views can be animated and saved as GIF or HTML, or stepped with a slider in Jupyter.
+
+\paragraph{Summary charts} include the error budget, per-qubit fault counts by Pauli type, outcome distributions compared with the ideal, comparisons of one metric across several runs (noise models, devices, or suppression strategies), density matrices, and Bloch vectors of reduced states.
+
+\paragraph{Suppression.}
+\code{apply\_dd} inserts the X2 (Hahn/CPMG), XY4, XY8, or YY sequences~\cite{hahn1950,viola1999,ezzell2023} into idle windows. Each sequence multiplies to the identity, so the ideal circuit is unchanged. Windows made of a single \code{delay} are split into equal sub-delays around the pulses so that the total time is preserved.
+
+% =====================================================================
+\section{Examples}
+\label{sec:examples}
+
+Each example below is produced by a script in the repository that regenerates every figure and number in this paper from a fixed random seed (\secref{sec:availability}). Unless noted otherwise, error bars are one standard error.
+
+\subsection{Exact error propagation}
+\label{sec:propagation}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/propagation.pdf}
+\caption{Exact propagation of a single injected Pauli error through a five-qubit GHZ preparation followed by its inverse (layers 0--4 compute, 5--9 uncompute; the dashed line is a barrier). Left column (a, c, e): an $X$ error on $q_2$ after the CNOT in layer~2. Right column (b, d, f): a $Z$ error at the same location. Gray shading marks completed layers, the yellow column the current layer, colored trails the qubits on which the error frame acts, and circular badges the frame at the current boundary. The $X$ error is copied forward to the CNOT targets (frame \code{IIXXX} after layer~4) and then funneled back onto $q_2$ by the uncomputation; the $Z$ error is copied backward onto controls and ends as \code{XZZII} after the final Hadamard converts $Z$ to $X$ on $q_0$.}
+\label{fig:propagation}
+\end{figure*}
+
+\figref{fig:propagation} shows the basic teaching view: the conjugation rules of the CNOT, which copies $X$ errors from control to target and $Z$ errors from target to control, applied layer by layer to a GHZ preparation followed by its inverse. Generated with two calls to \code{propagate}, the figure makes visible why an $X$ fault in the middle of a GHZ cascade spreads to all later qubits during preparation and contracts again during uncomputation, and why a $Z$ fault behaves in the opposite way. The same function accepts any Clifford circuit, including mid-circuit measurement and Pauli feed-forward, and reports the frame after every layer as a list of Pauli strings.
+
+\subsection{A repetition code with feed-forward}
+\label{sec:repetition}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/repetition_heatmaps.pdf}
+\caption{Distance-3 bit-flip repetition code with one round of syndrome extraction onto ancillas $q_3$ and $q_4$, classically controlled $X$ corrections, and final data readout, under depolarizing noise ($p_1 = 1\%$, $p_2 = 3\%$), 1\% readout error, and a 0.4\% phase flip per idle interval ($5\times10^4$ shots, frame backend). (a) Fault rate per gate and qubit, with values in percent. (b) Error burden, Eq.~\eqref{eq:burden}: the expected number of corrupted outputs caused by faults at each location. The syndrome CNOTs have similar fault rates, but their burdens differ according to how their faults propagate and whether the correction removes them.}
+\label{fig:repetition}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/repetition_shot_budget.pdf}
+\caption{(c) A sampled shot of the circuit in \figref{fig:repetition} that ends in a logical error. A single $Y$ fault on $q_1$ after the CNOT in layer~1 (marker~1) spreads to ancilla $q_4$ only, producing a syndrome that triggers the $X$ correction on $q_2$ (outlined, marker~2), although no correction would fire in the ideal run. Red rings mark measurements whose recorded bit differs from the ideal run. (d) Error budget by burden: the largest contributions and their shares of the total.}
+\label{fig:repetition2}
+\end{figure*}
+
+The bit-flip repetition code combines most features of the library: entangling gates, mid-circuit measurement, multi-bit classical conditions, and noise on gates, idle qubits, and readout. Because the circuit is Clifford and the noise is Pauli, \code{simulate} selects the frame backend. Under the noise in \figref{fig:repetition}, \repFaultFree{} of the shots are fault-free, while the output error rate, the fraction of shots in which some recorded bit differs from the ideal run, is \repOutputError{}. The two numbers differ because many faults are harmless or are corrected.
+
+The rate heatmap (\figref{fig:repetition}a) shows where faults happen; the burden heatmap (\figref{fig:repetition}b) shows which of them matter. The four syndrome CNOTs fail at almost the same rate, and each accounts for 14--15\% of the total fault rate. Their burdens are not equal: the CNOT from data qubit $q_1$ to ancilla $q_3$ alone accounts for 38\% of the total burden, against about 20\% for each of the others. A shot drawn from the trace explains why (\figref{fig:repetition2}c). A $Y$ fault on $q_1$ after that CNOT is not seen by $q_3$, but its $X$ component is copied to $q_4$ by the next CNOT. The resulting syndrome points to $q_2$, the feed-forward applies $X$ to the wrong qubit, and the shot ends with two data errors, a logical failure. The propagation view marks the misfired correction explicitly. Idle phase flips, by contrast, have nonzero fault rate but no burden, because $Z$ errors commute with every later $Z$-basis measurement in this circuit. The error budget (\figref{fig:repetition2}d) gives the same ranking as shares of the total burden.
+
+\begin{table}[t]
+\caption{Logical error rate of the distance-3 repetition code when each data qubit suffers a bit flip (bit-flip code) or phase flip (phase-flip code, $X$-basis encoding) with probability $p$ before one round of syndrome extraction and feed-forward correction; all other operations are noiseless ($10^5$ shots, independent seeds for the two codes). The exact value is $3p^2 - 2p^3$.}
+\label{tab:repetition}
+\begin{ruledtabular}
+\begin{tabular}{lccc}
+$p$ & bit-flip code & phase-flip code & $3p^2-2p^3$ \\
+\colrule
+0.005 & \repBita & \repPhasea & 0.00007 \\
+0.01  & \repBitb & \repPhaseb & 0.00030 \\
+0.02  & \repBitc & \repPhasec & 0.00118 \\
+0.05  & \repBitd & \repPhased & 0.00725 \\
+0.1   & \repBite & \repPhasee & 0.02800 \\
+0.2   & \repBitf & \repPhasef & 0.10400 \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+\tabref{tab:repetition} checks the feed-forward logic quantitatively. With faults restricted to the data qubits before syndrome extraction, the decoded logical error must equal the probability of two or more flips, $3p^2-2p^3$, for both the bit-flip code and the phase-flip code built by conjugating with Hadamards and reading out in the $X$ basis. All simulated values agree with it within two standard errors.
+
+\subsection{Coherent versus stochastic errors}
+\label{sec:coherent}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/coherent.pdf}
+\caption{Probability of measuring $\ket{1}$ after $N$ identity gates on $\ket{0}$, each followed by an $R_X(0.05)$ over-rotation, computed exactly with the density-matrix backend (markers). The coherent channel follows $\sin^2(N\theta/2)$; its Pauli twirl follows $\tfrac12[1-(1-2\sin^2(\theta/2))^N]$ (lines).}
+\label{fig:coherent}
+\end{figure}
+
+\figref{fig:coherent} shows why the choice between exact and twirled noise matters for deep circuits. For a $0.05$\,rad over-rotation repeated $N$ times, the exact error after $N=40$ gates is \cohNfortyC{} compared with \cohNfortyT{} for the twirled channel, and after $N=80$ it is \cohNeightyC{} compared with \cohNeightyT{}. The coherent error grows quadratically in $N$ until it saturates and then oscillates, while the twirled error grows linearly and saturates at $1/2$. Both curves come from the same noise model, once with \code{twirled()} applied, and match the closed forms to machine precision.
+
+\subsection{Dynamical decoupling of quasi-static noise}
+\label{sec:dd}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/dd.pdf}
+\caption{Ramsey experiment ($H$, idle for $\tau$, $H$, measure) under quasi-static detuning with $\sigma/2\pi = 30$\,kHz ($8000$ trajectories per point, statevector backend). Without decoupling, the error follows the Gaussian law $\tfrac12(1-e^{-\sigma^2\tau^2/2})$ (dashed). X2 and XY4 sequences inserted by \code{apply\_dd} refocus the static phase completely. When the same noise is replaced by its Markovian substitute (\code{twirled()}), the error follows $\tfrac12(1-e^{-\sigma\tau/\sqrt2})$ (dotted) and the X2 echo has no effect.}
+\label{fig:dd}
+\end{figure}
+
+\figref{fig:dd} reproduces the textbook behavior of dynamical decoupling and shows the limitation of Markovian models. A qubit prepared in $\ket{+}$ idles for a time $\tau$ under quasi-static detuning. Without decoupling, the error probability follows the Gaussian decay expected for a static frequency spread. Inserting an X2 echo or an XY4 sequence with \code{apply\_dd} removes the error entirely, since the detuning is constant within each shot and the pulses are noiseless in this example: at $\tau = 20\,\mu$s the error probability is \ddNone{} without decoupling, while with either sequence none of the 8000 trajectories ends in error. When the same model is twirled, the exponential substitute of \secref{sec:noise} applies, the error at $20\,\mu$s is \ddMarkov{} with the X2 sequence inserted, and decoupling no longer helps. Questions about whether a suppression strategy works must therefore be asked with the exact representation, which the statevector backend provides.
+
+\subsection{Cross-platform GHZ fidelity}
+\label{sec:ghz}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/ghz_hardware.pdf}
+\caption{Simulated GHZ-state fidelity versus size for a linear CNOT cascade under four hardware profiles (Pauli-twirled noise, frame backend, $2\times10^4$ shots per point; standard errors are smaller than the line width). Stars mark the largest GHZ state that each device prepared above the genuine-multipartite-entanglement threshold $F=1/2$ (dashed) in the cross-platform benchmark of Ref.~\cite{hernandez2026ghz}.}
+\label{fig:ghz}
+\end{figure}
+
+GHZ-state fidelity is a common cross-platform benchmark~\cite{greenberger1989,flammia2011direct}, and a recent study measured it on nine cloud-accessible processors from five vendors~\cite{hernandez2026ghz}. For a GHZ state the fidelity can be read directly from the Pauli frames of the frame backend: a Pauli error $E = X^{\mathbf{x}}Z^{\mathbf{z}}$ (up to phase) leaves $\ket{\mathrm{GHZ}_N}$ invariant if $\mathbf{x}$ is all zeros or all ones and $\mathbf{z}$ has even weight, and maps it to an orthogonal state otherwise, so $F$ equals the fraction of shots whose final frame satisfies this condition. This makes GHZ fidelities of hundreds of qubits cheap to estimate.
+
+The estimator is only as good as the twirling approximation, so we first compared it with exact simulations on the IBM Heron~r3 profile. For $N = 3, 5, 7, 9$ the exact density-matrix fidelities with untwirled noise are \valThreeDm, \valFiveDm, \valSevenDm, and \valNineDm, while the twirled frame estimates are \valThreeFr, \valFiveFr, \valSevenFr, and \valNineFr{} (standard errors $\leq$\,\valNineFrErr). The two agree to within $3\times10^{-4}$ at these error rates, so for this circuit the twirling approximation is not a significant source of error.
+
+\figref{fig:ghz} compares the simulated fidelities with the measured ones. For every device the simulation is optimistic. At the largest size reported for each processor, the simulated fidelity is \ghzHeronSim{} versus a measured \ghzHeronPub{} for IBM Heron~r3 at $N=\ghzHeronN$, \ghzEmeraldSim{} versus \ghzEmeraldPub{} for IQM Emerald at $N=\ghzEmeraldN$, \ghzCepheusSim{} versus \ghzCepheusPub{} for Rigetti Cepheus at $N=\ghzCepheusN$, and \ghzIbexSim{} versus \ghzIbexPub{} for AQT IBEX at $N=\ghzIbexN$. The simulation can be inverted to quantify the gap: holding all other parameters fixed, the uniform two-qubit error that reproduces the measured fidelity is \ghzHeronPmatch{} for Heron~r3 (\ghzHeronRatio{} times the profile's \ghzHeronPtwo), \ghzEmeraldPmatch{} for Emerald (\ghzEmeraldRatio$\times$), \ghzCepheusPmatch{} for Cepheus (\ghzCepheusRatio$\times$), and \ghzIbexPmatch{} for IBEX (\ghzIbexRatio$\times$).
+
+Several mechanisms that the profiles omit account for this gap. The benchmark estimates fidelity from measurements, so readout error, which NoisiQ excludes from the state fidelity, lowers the measured value; with independent readout flips of probability $\epsilon_\mathrm{ro}$, the measured population and parity terms are reduced by roughly $(1-\epsilon_\mathrm{ro})^N$ and $(1-2\epsilon_\mathrm{ro})^N$. Two-qubit errors benchmarked on isolated pairs underestimate the error per gate when many gates act simultaneously, as in a GHZ cascade on a large chain; layer-fidelity benchmarks were introduced to capture exactly this difference~\cite{mckay2023benchmarking}. Routing on a fixed coupling map can add SWAP gates, and crosstalk, leakage, and calibration drift between the profile's calibration snapshot and the experiment are absent from the model. The AQT IBEX profile, whose two-qubit error is already large and whose all-to-all connectivity avoids routing, comes closest. We regard this comparison as a useful illustration of what NoisiQ is for: the profile gives a transparent baseline built from component figures, and the inverted model quantifies how much error the component figures fail to explain.
+
+\subsection{Non-Clifford circuits on hardware profiles}
+\label{sec:nonclifford}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/qft.pdf}
+\caption{Four-qubit QFT applied to $\ket{0101}$ under the exact (untwirled) IBM Heron~r3 profile, statevector backend. (a) Fault rate per gate and qubit; each controlled-phase gate is charged two native CZ gates and each SWAP three. (b) Per-qubit deviation from the ideal state after each layer for the recorded trajectory with the largest final deviation.}
+\label{fig:qft}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/hardware_bars.pdf}
+\caption{Fidelity to the ideal state of a four-qubit QFT (input $\ket{0101}$) and a three-qubit Grover search for $\ket{101}$ under every built-in hardware profile with exact noise ($2000$ trajectories each, statevector backend). Profiles are sorted by the QFT result.}
+\label{fig:hardware}
+\end{figure*}
+
+Circuits with non-Clifford gates run on the statevector backend, which \code{simulate} selects automatically and with an explanation. \figref{fig:qft}(a) shows the fault-rate heatmap of a four-qubit QFT under the untwirled IBM Heron~r3 profile, whose final-state fidelity is $\qftFid \pm \qftFidErr$. The two final SWAPs carry the largest gate errors because each is charged three native gates; the idle bands show where qubits wait. For non-Clifford circuits a Pauli error does not remain a Pauli error, so the propagation view in \figref{fig:qft}(b) shows the per-qubit deviation from the ideal state for one trajectory.
+
+\figref{fig:hardware} runs two such circuits on all eleven profiles. The ranking follows the two-qubit error rates and coherence times in \tabref{tab:profiles}. Native gate costs matter for these comparisons: Grover's oracle and diffuser each contain a doubly controlled $Z$, which the profiles charge as six native two-qubit gates. Charging it as a single two-qubit gate instead (\code{native\_gate\_costs=False}) raises the simulated Grover fidelity on IBM Heron~r3 from \groverOn{} to \groverOff, an overestimate of the circuit's quality that a naive per-gate model would make silently.
+
+\subsection{Performance}
+\label{sec:performance}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/scaling.pdf}
+\caption{Wall-clock time on a desktop computer with an \cpuName{} processor, single Python process. Left: frame backend, GHZ cascade with depolarizing and readout noise, $10^4$ shots. Right: statevector backend, $n$-qubit QFT under the exact IBM Heron~r3 profile, time per trajectory.}
+\label{fig:scaling}
+\end{figure}
+
+\figref{fig:scaling} shows representative timings. The frame backend's cost grows linearly with the number of gates and shots: $10^4$ shots of a 300-qubit GHZ circuit take \frameThreeHundred\,s and a 1000-qubit circuit \frameThousand\,s, including fault bookkeeping for every location. The statevector backend scales exponentially, as expected; a 12-qubit QFT with full hardware noise takes about \svTwelve\,ms per trajectory and an 18-qubit QFT about \svEighteen\,s. The trajectory and density-matrix backends are intended for the small circuits used in teaching and for validation, while large Clifford circuits, which dominate error-correction studies, use the frame backend.
+
+% =====================================================================
+\section{Validation}
+\label{sec:validation}
+
+NoisiQ's correctness is checked by a suite of \nqTests{} automated tests, run in continuous integration on several Python versions. The most informative are cross-backend tests: random circuits with mid-circuit measurement, resets, feed-forward, and noise must produce statistically indistinguishable outcome distributions, measured by total variation distance with tolerances sized to the shot count, on the frame, statevector, and exact density-matrix backends, and on Qiskit Aer when it is installed. Further tests check Clifford conjugation of every gate against Stim; that every channel is completely positive and trace preserving and that its twirl preserves the process fidelity; closed-form $T_1$/$T_2$ decay, Ramsey decay under quasi-static noise, and the Markovian detuning substitute; the exact CNOT counts of library gates; that every hardware profile reproduces its datasheet gate infidelities; the textbook outcomes of every built-in algorithm; QASM round trips and rejection of malformed input; and that every plotting function runs on randomly generated circuits. The examples in \secref{sec:examples} provide additional end-to-end checks against analytic results (\tabref{tab:repetition}, Figs.~\ref{fig:coherent} and~\ref{fig:dd}).
+
+% =====================================================================
+\section{Limitations and outlook}
+\label{sec:limitations}
+
+NoisiQ models Markovian channels attached to gates and idle intervals, plus quasi-static detuning. It does not model leakage out of the computational subspace, crosstalk between neighboring qubits during idling (which requires a coupling map), relaxation at nonzero temperature, ion or atom transport, or atom loss. The frame backend requires Pauli noise and Pauli feed-forward; the statevector backend is limited to about 26 qubits. Decoding is limited to lookup-table corrections expressed as classical conditions. The hardware profiles summarize medians of rapidly changing devices and inherit the limitations discussed in \secref{sec:ghz}.
+
+Planned work addresses several of these points: a coupling-map-aware model of idle crosstalk and routing, leakage channels, transport-aware idle noise for trapped ions and neutral atoms, and integration with standard decoders. Because the layout engine exports its geometry without a plotting dependency, the same visualizations can also be served by a browser-based front end, which we intend to build as a drag-and-drop teaching environment in the spirit of Quirk~\cite{quirk}.
+
+% =====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+NoisiQ simulates noisy quantum circuits and records where each fault occurred, which makes it possible to draw heatmaps, budgets, and propagation views of how noise affects a specific circuit. A single compilation step keeps four backends consistent, every channel has an exact Pauli twirl so that physically motivated models can run at scale, and eleven hardware profiles convert published benchmark data into noise models with explicit provenance. The examples show that the library reproduces analytic results for repetition codes, coherent errors, and dynamical decoupling, and that comparing its profile-based predictions with hardware data quantifies how much error the published component figures leave unexplained. We hope that NoisiQ will be useful both in courses on quantum computing and to researchers who want a transparent, quickly modified noise model before running on hardware.
+
+% =====================================================================
+\section*{Code availability}
+\label{sec:availability}
+
+NoisiQ is available under the MIT license at \url{https://github.com/dtsaxum-oss/NoisiQ} and on PyPI (\code{pip install noisiq})~\cite{noisiq_repo}. The repository contains documentation, runnable examples, a tutorial notebook, and the script \code{paper/make\_figures.py} that regenerates every figure, table, and number in this paper. The results reported here were obtained with NoisiQ~\nqVersion, Stim, NumPy~\cite{harris2020numpy}, and Matplotlib~\cite{hunter2007matplotlib}.
+
+\section*{Acknowledgments}
+
+We thank Mohamad Niknam and Richard Ross for their guidance throughout this project, which began in the QNT SCI 412 laboratory course of the UCLA Master of Quantum Science and Technology program. We thank Farhad Rostamian and the UCLA I-Corps program, and the 2026 MQST cohort for discussions and for testing early versions of the software. NoisiQ builds on Qiskit~\cite{qiskit2024} and Stim~\cite{gidney2021stim}.
+
+\appendix
+
+\section{Minimal example}
+\label{app:example}
+
+The following listing runs the full workflow: it builds a circuit, attaches noise, simulates, and produces the main diagnostics.
+
+\begin{lstlisting}[style=py]
+import noisiq as nq
+
+# A circuit: builder, algorithm library,
+# or QASM/Qiskit import
+c = nq.Circuit(3, name="GHZ")
+c.h(0).cx(0, 1).cx(1, 2).measure_all()
+
+# Rule-based noise ...
+noise = nq.NoiseModel.uniform_depolarizing(
+    p1=2e-3, p2=2e-2, readout=1e-2)
+# ... or a device profile (exact channels)
+heron = nq.get_hardware("ibm_heron_r3").noise_model()
+
+r = nq.simulate(c, noise, shots=5000, seed=1,
+                trace_shots=20)
+print(r.summary())       # backend, top error sources
+nq.plot_error_heatmap(r)  # where faults occur
+nq.plot_error_budget(r, metric="burden")
+anim = nq.animate_propagation(r)
+nq.save_animation(anim, "ghz.gif")
+
+# Exact propagation of one chosen error
+ghz4 = nq.algorithms.ghz(4)
+t = nq.propagate(ghz4, "X", qubit=0, after=0)
+t.pauli_strings()
+# ['IIII', 'XIII', 'XXII', 'XXXI', 'XXXX']
+
+# The math behind any channel or metric
+nq.explain("thermal_relaxation")
+\end{lstlisting}
+
+\bibliography{refs}
+
+\end{document}
