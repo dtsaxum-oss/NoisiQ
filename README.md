@@ -1,15 +1,15 @@
 # NoisiQ
 
-**See where errors happen in a quantum circuit — and how they spread.**
+**See where errors happen in a quantum circuit and how they spread.**
 
 [![CI](https://github.com/dtsaxum-oss/NoisiQ/actions/workflows/ci.yml/badge.svg)](https://github.com/dtsaxum-oss/NoisiQ/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/dtsaxum-oss/NoisiQ/blob/main/LICENSE)
 
 NoisiQ is an open-source Python library for **noise-aware simulation and visualization of
-quantum circuits**. Build (or import) any circuit, attach a noise model — from simple Pauli
+quantum circuits**. Build (or import) any circuit, attach a noise model (from simple Pauli
 channels to T1/T2 decoherence, coherent over-rotations, readout errors and real-device
-profiles — then *look* at the result:
+profiles) then *look* at the result:
 
 * **Error heatmaps** — which gates and idle periods contribute the most error, measured from simulation.
 * **Propagation animations** — follow a Pauli error layer by layer as gates copy and transform it.
@@ -17,11 +17,11 @@ profiles — then *look* at the result:
 
 It is designed first as a **teaching tool** and second as a lightweight **research aid**.
 Clifford circuits with Pauli noise run on a fast vectorized stabilizer engine (hundreds of
-qubits); everything else runs on a universal trajectory simulator; an exact density-matrix
+qubits). Everything else runs on a universal trajectory simulator. An exact density-matrix
 engine (and optionally Qiskit Aer) is available to cross-check results.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/dtsaxum-oss/NoisiQ/main/docs/images/heatmap.png" width="720" alt="Error heatmap of a repetition code">
+  <img src="https://raw.githubusercontent.com/dtsaxum-oss/NoisiQ/main/docs/images/heatmap.png" width="720" alt="Error heatmap of a repetition code on the IBM Heron r3 noise profile">
 </p>
 
 ## Installation

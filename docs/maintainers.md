@@ -82,6 +82,13 @@ fixed seeds and total-variation-distance tolerances sized for their shot counts.
 * Not modelled yet: leakage, crosstalk between neighbouring idle qubits (needs a coupling
   map), non-zero temperature relaxation, QEC decoders beyond the d=3 lookup table.
 * Interactive/web front-end: `CircuitLayout.to_dict()` is the intended hook.
+* OpenQASM 3 I/O: only OpenQASM 2 is supported natively (today QASM 3 works only via
+  `to_qiskit` + `qiskit.qasm3`). QASM 3 maps NoisiQ circuits better (`delay`, `bit`
+  variables, general `if` conditions, so no 1-bit-creg or basis-rotation workarounds).
+  Plan: a native `to_qasm3` exporter (NoisiQ only writes a simple subset), and
+  `from_qasm3` through the optional `openqasm3` reference parser as a `noisiq[qasm3]`
+  extra, rejecting loops/subroutines it can't map. Update the paper's mention of
+  OpenQASM 2 (Architecture section) when this lands.
 
 ## Releasing
 
