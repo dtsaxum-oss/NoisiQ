@@ -3,9 +3,11 @@
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 minor versions may break the API.
 
-## [0.3.0] — 2026-11-30
+## [Unreleased]
 
-First release published on PyPI.
+## [0.3.0] — 2026-12-01
+
+First release published on PyPI. Tagged `v0.3.0`.
 
 ### Added
 - Hardware profiles `google_willow`, `iqm_emerald`, `rigetti_cepheus`, `quantinuum_helios`,
@@ -95,3 +97,6 @@ Complete overhaul for public release. **Breaking:** the API changed throughout.
 
 ## [0.1.0] — 2026-04-05
 - Initial package skeleton developed during the UCLA QNT SCI 412 lab course (Spring 2026).
+
+[Unreleased]: https://github.com/dtsaxum-oss/NoisiQ/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dtsaxum-oss/NoisiQ/releases/tag/v0.3.0
